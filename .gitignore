@@ -1,0 +1,16 @@
+# Binaries
+kinga
+*.exe
+
+# Test artifacts
+*.test
+*.out
+coverage.html
+
+# Environment
+.env
+*.env
+
+# OS
+.DS_Store
+Thumbs.db
