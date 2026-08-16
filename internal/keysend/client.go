@@ -1,22 +1,25 @@
 package keysend
 
-
 import (
-	"github.com/lightningnetwork/lnd/macaroons"
 	"context"
 	"fmt"
 	"os"
 
+	"github.com/lightningnetwork/lnd/macaroons"
+
 	"github.com/lightningnetwork/lnd/lnrpc"
+	"github.com/lightningnetwork/lnd/lnrpc/routerrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	macaroon "gopkg.in/macaroon.v2"
+
 )
 
 // Client wraps an authenticated gRPC connection to a single LND node.
 type Client struct {
-	conn *grpc.ClientConn
-	rpc  lnrpc.LightningClient
+	conn   *grpc.ClientConn
+	rpc    lnrpc.LightningClient
+	router routerrpc.RouterClient
 }
 
 // Config holds everything needed to establish a connection: LND's gRPC
@@ -61,8 +64,9 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 
 	return &Client{
-		conn: conn,
-		rpc:  lnrpc.NewLightningClient(conn),
+		conn:   conn,
+		rpc:    lnrpc.NewLightningClient(conn),
+		router: routerrpc.NewRouterClient(conn),
 	}, nil
 }
 
