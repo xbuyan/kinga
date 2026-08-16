@@ -1,0 +1,169 @@
+package log
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync"
+	"time"
+)
+
+const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+type Record struct {
+	GuardianID string    `json:"guardian_id"`
+	ShareHash  string    `json:"share_hash"`
+	Timestamp  time.Time `json:"timestamp"`
+	PrevHash   string    `json:"prev_hash"`
+	Hash       string    `json:"hash"`
+}
+
+func computeHash(guardianID, shareHash string, timestamp time.Time, prevHash string) string {
+	h := sha256.New()
+	h.Write([]byte(prevHash))
+	h.Write([]byte(guardianID))
+	h.Write([]byte(shareHash))
+	h.Write([]byte(timestamp.Format(time.RFC3339Nano)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Log is an append-only, hash-chained distribution log backed by a
+// JSONL file on disk. lastHash is an in-memory cache of the most
+// recent record's Hash, populated once in Open by reading the file,
+// then updated in-place on every Append — avoiding an O(n) file
+// re-read on every single append call.
+type Log struct {
+	path     string
+	mu       sync.Mutex
+	lastHash string
+}
+
+// Open returns a Log backed by the given file path, creating it if it
+// does not exist, and priming the in-memory lastHash cache by reading
+// whatever records already exist.
+func Open(path string) (*Log, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("log: failed to open %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("log: failed to close %s after creation check: %w", path, err)
+	}
+
+	l := &Log{path: path}
+	records, err := l.readAll()
+	if err != nil {
+		return nil, fmt.Errorf("log: failed to prime cache from %s: %w", path, err)
+	}
+	if len(records) == 0 {
+		l.lastHash = genesisHash
+	} else {
+		l.lastHash = records[len(records)-1].Hash
+	}
+
+	return l, nil
+}
+
+// Append writes a new record for a share distribution event, chaining
+// it to the cached last hash (updated on every call, so concurrent
+// or repeated Appends always chain correctly without re-reading the
+// file). Safe for concurrent use — guarded by an internal mutex, since
+// the cache must never be read and written interleaved by two callers.
+func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	prevHash := l.lastHash
+
+	shareHashBytes := sha256.Sum256(encryptedShareBytes)
+	shareHash := hex.EncodeToString(shareHashBytes[:])
+	timestamp := time.Now().UTC()
+	hash := computeHash(guardianID, shareHash, timestamp, prevHash)
+
+	rec := &Record{
+		GuardianID: guardianID,
+		ShareHash:  shareHash,
+		Timestamp:  timestamp,
+		PrevHash:   prevHash,
+		Hash:       hash,
+	}
+
+	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("log: failed to open %s for append: %w", l.path, err)
+	}
+	defer f.Close()
+
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return nil, fmt.Errorf("log: failed to marshal record: %w", err)
+	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return nil, fmt.Errorf("log: failed to write record: %w", err)
+	}
+
+	// Only update the cache after the write to disk succeeds — if the
+	// write failed, the cache must stay at the last genuinely-persisted
+	// hash, or a subsequent Append would chain against a record that
+	// was never actually written.
+	l.lastHash = hash
+
+	return rec, nil
+}
+
+func (l *Log) readAll() ([]Record, error) {
+	f, err := os.Open(l.path)
+	if err != nil {
+		return nil, fmt.Errorf("log: failed to open %s for reading: %w", l.path, err)
+	}
+	defer f.Close()
+
+	var records []Record
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var rec Record
+		if err := json.Unmarshal(line, &rec); err != nil {
+			return nil, fmt.Errorf("log: failed to parse record: %w", err)
+		}
+		records = append(records, rec)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("log: error reading %s: %w", l.path, err)
+	}
+	return records, nil
+}
+
+// Verify walks the entire chain from the first record to the last,
+// confirming each record's Hash matches a fresh recomputation from its
+// own fields and PrevHash, and that each record's PrevHash matches the
+// preceding record's Hash (or genesisHash for the first record).
+// Reads the file directly rather than trusting the cache, since
+// Verify's entire purpose is checking against tampering that could
+// have happened outside this process.
+func (l *Log) Verify() error {
+	records, err := l.readAll()
+	if err != nil {
+		return err
+	}
+
+	expectedPrev := genesisHash
+	for i, rec := range records {
+		if rec.PrevHash != expectedPrev {
+			return fmt.Errorf("log: chain broken at record %d (guardian=%s): prev_hash mismatch — expected %s, got %s", i, rec.GuardianID, expectedPrev, rec.PrevHash)
+		}
+		recomputed := computeHash(rec.GuardianID, rec.ShareHash, rec.Timestamp, rec.PrevHash)
+		if recomputed != rec.Hash {
+			return fmt.Errorf("log: chain broken at record %d (guardian=%s): hash does not match record content — record was tampered with", i, rec.GuardianID)
+		}
+		expectedPrev = rec.Hash
+	}
+
+	return nil
+}
