@@ -53,7 +53,7 @@ func (c *Client) SendEncryptedShare(ctx context.Context, destPubKeyHex string, e
 	}
 	paymentHash := sha256.Sum256(preimage)
 
-	payload, err := serializeEncryptedShare(enc)
+	payload, err := SerializeEncryptedShare(enc)
 	if err != nil {
 		return nil, fmt.Errorf("keysend: failed to serialize encrypted share: %w", err)
 	}
@@ -94,11 +94,11 @@ func (c *Client) SendEncryptedShare(ctx context.Context, destPubKeyHex string, e
 	}
 }
 
-// serializeEncryptedShare packs an EncryptedShare into a single byte
+// SerializeEncryptedShare packs an EncryptedShare into a single byte
 // slice for transmission as one TLV record value: fixed-length
 // ephemeral pubkey, fixed-length nonce, then ciphertext (which carries
 // its own implicit length as the remainder).
-func serializeEncryptedShare(enc *EncryptedShare) ([]byte, error) {
+func SerializeEncryptedShare(enc *EncryptedShare) ([]byte, error) {
 	if len(enc.EphemeralPubKey) != 33 {
 		return nil, fmt.Errorf("unexpected ephemeral pubkey length: %d", len(enc.EphemeralPubKey))
 	}
@@ -112,7 +112,7 @@ func serializeEncryptedShare(enc *EncryptedShare) ([]byte, error) {
 	return out, nil
 }
 
-// deserializeEncryptedShare reverses serializeEncryptedShare — used on
+// deserializeEncryptedShare reverses SerializeEncryptedShare — used on
 // the receiving guardian's side to reconstruct an EncryptedShare from
 // the raw TLV record bytes.
 func deserializeEncryptedShare(data []byte) (*EncryptedShare, error) {
