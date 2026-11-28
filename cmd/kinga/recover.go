@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/xbuyan/kinga/internal/passphrase"
 	"github.com/xbuyan/kinga/internal/recovery"
 	"github.com/xbuyan/kinga/internal/shamir"
 	"github.com/xbuyan/kinga/internal/shareformat"
@@ -15,59 +18,88 @@ import (
 
 const maxShareAttempts = 3
 
+type decodeFunc func(string) (shamir.Share, []byte, error)
+
 func runRecover() {
+	fs := flag.NewFlagSet("recover", flag.ExitOnError)
+	withPassphrase := fs.Bool("passphrase", false, "also recover the BIP39 passphrase from its own two shares")
+	fs.Parse(os.Args[2:])
+
 	reader := bufio.NewReader(os.Stdin)
-	shares := make([]shamir.Share, 0, 2)
-	var setID []byte
 
-	for i := 1; i <= 2; i++ {
-		s, id := promptShare(reader, i)
-		if i == 1 {
-			setID = id
-		} else if !bytes.Equal(id, setID) {
-			fatalf("these two shares come from different wallets (set IDs %x and %x); recovery needs two shares from the same split", setID, id)
-		}
-		shares = append(shares, s)
-	}
-
-	if shares[0].X == shares[1].X {
-		fatalf("both entries are share number %d; recovery needs two different shares", shares[0].X)
-	}
-
+	shares, setID := readShareSet(reader, "share", shareformat.Prefix, shareformat.Decode)
 	result, err := recovery.RecoverWithSetID(shares, setID)
 	if err != nil {
 		printRecoveryError(err)
 		os.Exit(1)
 	}
-
 	fmt.Println("\nRecovery successful. Mnemonic:")
 	fmt.Println(result.Mnemonic)
+
+	if !*withPassphrase {
+		return
+	}
+
+	fmt.Println("\nNow enter two shares of the passphrase set.")
+	pShares, _ := readShareSet(reader, "passphrase share", shareformat.PassphrasePrefix, shareformat.DecodePassphrase)
+	pass, err := passphrase.Recover(pShares)
+	if err != nil {
+		if errors.Is(err, passphrase.ErrCorrupt) {
+			fatalf("the passphrase shares do not fit together: one is mistyped, corrupted, or from a different set. Do not trust this result; try again with the original shares.")
+		}
+		fatalf("could not recover the passphrase: %v", err)
+	}
+	fmt.Println("\nPassphrase recovered:")
+	fmt.Println(pass)
+	fmt.Printf("(%d characters; any spaces at the start or end are part of it)\n", utf8.RuneCountInString(pass))
 }
 
-func promptShare(r *bufio.Reader, n int) (shamir.Share, []byte) {
+// readShareSet prompts for two shares of one kind and checks that they
+// belong together.
+func readShareSet(r *bufio.Reader, noun, expectedPrefix string, decode decodeFunc) ([]shamir.Share, []byte) {
+	shares := make([]shamir.Share, 0, 2)
+	var setID []byte
+
+	for i := 1; i <= 2; i++ {
+		s, id := promptShare(r, noun, i, expectedPrefix, decode)
+		if i == 1 {
+			setID = id
+		} else if !bytes.Equal(id, setID) {
+			fatalf("these two shares come from different sets (set IDs %x and %x); recovery needs two shares from the same split", setID, id)
+		}
+		shares = append(shares, s)
+	}
+	if shares[0].X == shares[1].X {
+		fatalf("both entries are share number %d; recovery needs two different shares", shares[0].X)
+	}
+	return shares, setID
+}
+
+func promptShare(r *bufio.Reader, noun string, n int, expectedPrefix string, decode decodeFunc) (shamir.Share, []byte) {
 	for attempt := 1; attempt <= maxShareAttempts; attempt++ {
-		fmt.Printf("Enter share %d: ", n)
+		fmt.Printf("Enter %s %d: ", noun, n)
 		line, err := r.ReadString('\n')
 		if err != nil && strings.TrimSpace(line) == "" {
-			fatalf("no input received for share %d", n)
+			fatalf("no input received for %s %d", noun, n)
 		}
-		s, id, derr := shareformat.Decode(line)
+		s, id, derr := decode(line)
 		if derr == nil {
 			return s, id
 		}
-		fmt.Fprintf(os.Stderr, "  %s\n", describeShareError(derr))
+		fmt.Fprintf(os.Stderr, "  %s\n", describeShareError(derr, expectedPrefix))
 		if attempt < maxShareAttempts {
 			fmt.Fprintln(os.Stderr, "  Please try again.")
 		}
 	}
-	fatalf("could not read share %d after %d attempts", n, maxShareAttempts)
+	fatalf("could not read %s %d after %d attempts", noun, n, maxShareAttempts)
 	return shamir.Share{}, nil
 }
 
-func describeShareError(err error) string {
+func describeShareError(err error, expectedPrefix string) string {
 	switch {
 	case errors.Is(err, shareformat.ErrWrongPrefix):
-		return "That does not look like a Kinga share; it should start with \"kinga1\"."
+		return fmt.Sprintf("That is not the kind of share expected here; it should start with %q. (Wallet shares start with %q, passphrase shares with %q.)",
+			expectedPrefix, shareformat.Prefix, shareformat.PassphrasePrefix)
 	case errors.Is(err, shareformat.ErrChecksum):
 		return "The checksum does not match: at least one character is mistyped or missing. Compare with the original, character by character."
 	case errors.Is(err, shareformat.ErrBadEncoding):

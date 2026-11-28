@@ -8,9 +8,13 @@ import (
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: kinga <command>")
 	fmt.Fprintln(os.Stderr, "commands:")
-	fmt.Fprintln(os.Stderr, "  generate   create a brand-new 12-word wallet")
-	fmt.Fprintln(os.Stderr, "  split      split a wallet seed into 3 shares (any 2 recover it)")
-	fmt.Fprintln(os.Stderr, "  recover    rebuild the mnemonic from any two shares")
+	fmt.Fprintln(os.Stderr, "  generate      create a brand-new wallet (12 to 24 words)")
+	fmt.Fprintln(os.Stderr, "  split         split a wallet seed (and optionally its passphrase) into 2-of-3 shares")
+	fmt.Fprintln(os.Stderr, "  recover       rebuild the mnemonic (and passphrase) from two shares of each set")
+	fmt.Fprintln(os.Stderr, "  guardian-key  create the key a guardian needs to receive shares")
+	fmt.Fprintln(os.Stderr, "  distribute    send one share to a guardian as an encrypted Lightning keysend payment")
+	fmt.Fprintln(os.Stderr, "  receive       (guardian) wait for a share to arrive and decrypt it")
+	fmt.Fprintln(os.Stderr, "  verify-log    check the distribution log's hash chain")
 }
 
 func fatalf(format string, args ...any) {
@@ -31,6 +35,14 @@ func main() {
 		runSplit()
 	case "recover":
 		runRecover()
+	case "guardian-key":
+		runGuardianKey()
+	case "distribute":
+		runDistribute()
+	case "receive":
+		runReceive()
+	case "verify-log":
+		runVerifyLog()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
 		usage()
