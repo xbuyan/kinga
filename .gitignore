@@ -16,3 +16,4 @@ coverage.html
 Thumbs.db
 /kinga
 kinga-entropy.bin
+cmd/kinga/kinga
