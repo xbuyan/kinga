@@ -127,7 +127,7 @@ func TestCombine_DetectsCorruptedShare(t *testing.T) {
 
 	corrupted := shares[0]
 	corrupted.YVal = append([]byte(nil), corrupted.YVal...) // copy before mutating
-	corrupted.YVal[0] ^= 0xFF                                 // flip bits in first byte
+	corrupted.YVal[0] ^= 0xFF                               // flip bits in first byte
 
 	got, err := Combine([]Share{corrupted, shares[1]})
 	if err != nil {

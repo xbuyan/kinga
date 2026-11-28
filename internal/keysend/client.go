@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	macaroon "gopkg.in/macaroon.v2"
-
 )
 
 // Client wraps an authenticated gRPC connection to a single LND node.

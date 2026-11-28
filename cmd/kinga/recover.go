@@ -2,50 +2,39 @@ package main
 
 import (
 	"bufio"
-	"encoding/hex"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/xbuyan/kinga/internal/recovery"
 	"github.com/xbuyan/kinga/internal/shamir"
+	"github.com/xbuyan/kinga/internal/shareformat"
 )
+
+const maxShareAttempts = 3
 
 func runRecover() {
 	reader := bufio.NewReader(os.Stdin)
 	shares := make([]shamir.Share, 0, 2)
+	var setID []byte
 
 	for i := 1; i <= 2; i++ {
-		fmt.Printf("Enter share %d — x-coordinate: ", i)
-		xInput, _ := reader.ReadString('\n')
-		x, err := strconv.Atoi(strings.TrimSpace(xInput))
-		if err != nil || x < 1 || x > 255 {
-			fmt.Fprintf(os.Stderr, "invalid x-coordinate: %q (must be an integer 1-255)\n", xInput)
-			os.Exit(1)
+		s, id := promptShare(reader, i)
+		if i == 1 {
+			setID = id
+		} else if !bytes.Equal(id, setID) {
+			fatalf("these two shares come from different wallets (set IDs %x and %x); recovery needs two shares from the same split", setID, id)
 		}
-
-		fmt.Printf("Enter share %d — hex-encoded value: ", i)
-		yInput, _ := reader.ReadString('\n')
-		yBytes, err := hexDecode(strings.TrimSpace(yInput))
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "invalid share value: %v\n", err)
-			os.Exit(1)
-		}
-
-		shares = append(shares, shamir.Share{X: byte(x), YVal: yBytes})
+		shares = append(shares, s)
 	}
 
-	fmt.Print("Enter the expected fingerprint (published at split time): ")
-	fpInput, _ := reader.ReadString('\n')
-	expectedFingerprint := strings.TrimSpace(fpInput)
-	if expectedFingerprint == "" {
-		fmt.Fprintln(os.Stderr, "fingerprint must not be empty — recovery cannot verify correctness without it")
-		os.Exit(1)
+	if shares[0].X == shares[1].X {
+		fatalf("both entries are share number %d; recovery needs two different shares", shares[0].X)
 	}
 
-	result, err := recovery.Recover(shares, expectedFingerprint)
+	result, err := recovery.RecoverWithSetID(shares, setID)
 	if err != nil {
 		printRecoveryError(err)
 		os.Exit(1)
@@ -55,28 +44,52 @@ func runRecover() {
 	fmt.Println(result.Mnemonic)
 }
 
+func promptShare(r *bufio.Reader, n int) (shamir.Share, []byte) {
+	for attempt := 1; attempt <= maxShareAttempts; attempt++ {
+		fmt.Printf("Enter share %d: ", n)
+		line, err := r.ReadString('\n')
+		if err != nil && strings.TrimSpace(line) == "" {
+			fatalf("no input received for share %d", n)
+		}
+		s, id, derr := shareformat.Decode(line)
+		if derr == nil {
+			return s, id
+		}
+		fmt.Fprintf(os.Stderr, "  %s\n", describeShareError(derr))
+		if attempt < maxShareAttempts {
+			fmt.Fprintln(os.Stderr, "  Please try again.")
+		}
+	}
+	fatalf("could not read share %d after %d attempts", n, maxShareAttempts)
+	return shamir.Share{}, nil
+}
+
+func describeShareError(err error) string {
+	switch {
+	case errors.Is(err, shareformat.ErrWrongPrefix):
+		return "That does not look like a Kinga share; it should start with \"kinga1\"."
+	case errors.Is(err, shareformat.ErrChecksum):
+		return "The checksum does not match: at least one character is mistyped or missing. Compare with the original, character by character."
+	case errors.Is(err, shareformat.ErrBadEncoding):
+		return "The share contains invalid characters (apart from the dashes, shares use only 0-9 and a-f)."
+	case errors.Is(err, shareformat.ErrTooShort):
+		return "The share is too short; part of it is missing."
+	default:
+		return fmt.Sprintf("The share could not be read: %v", err)
+	}
+}
+
 func printRecoveryError(err error) {
 	switch {
 	case errors.Is(err, recovery.ErrWrongShareCount):
 		fmt.Fprintln(os.Stderr, "Error: recovery requires exactly two shares.")
 	case errors.Is(err, recovery.ErrShareCombination):
-		fmt.Fprintln(os.Stderr, "Error: the two shares could not be combined — check that both were entered correctly and belong to the same secret.")
+		fmt.Fprintln(os.Stderr, "Error: the two shares could not be combined. Check that both were entered correctly.")
 	case errors.Is(err, recovery.ErrFingerprintMismatch):
-		fmt.Fprintln(os.Stderr, "Error: recovery produced an unexpected result — one or both shares are likely corrupted, mistyped, or mismatched. Do not trust this recovery. Try again with the original shares.")
+		fmt.Fprintln(os.Stderr, "Error: the recovered result does not match the set ID inside the shares. One share is likely corrupted or from a different split. Do not trust this recovery; try again with the original shares.")
 	case errors.Is(err, recovery.ErrChecksumFailed):
-		fmt.Fprintln(os.Stderr, "Error: recovered entropy could not be encoded as a valid mnemonic — this indicates an internal error, not a share problem.")
+		fmt.Fprintln(os.Stderr, "Error: recovered entropy could not be encoded as a valid mnemonic. This indicates an internal error, not a share problem.")
 	default:
 		fmt.Fprintf(os.Stderr, "Error: unexpected failure during recovery: %v\n", err)
 	}
-}
-
-func hexDecode(s string) ([]byte, error) {
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		return nil, fmt.Errorf("not valid hex: %w", err)
-	}
-	if len(b) == 0 {
-		return nil, fmt.Errorf("share value is empty")
-	}
-	return b, nil
 }

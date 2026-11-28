@@ -14,3 +14,5 @@ coverage.html
 # OS
 .DS_Store
 Thumbs.db
+/kinga
+kinga-entropy.bin

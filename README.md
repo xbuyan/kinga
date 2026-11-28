@@ -32,27 +32,25 @@ Note: `go build ./...` alone checks that everything compiles but does **not** pr
 
 ### Run
 
-Kinga is a CLI with four subcommands:
+Kinga's CLI has three subcommands today. Sending a share to a guardian over Lightning keysend (`distribute`) exists as a library and is being wired into the CLI.
 
 ```bash
-# Generate a brand-new wallet (12-word mnemonic + entropy file)
+# Create a brand-new 12-word wallet (prints the mnemonic, writes an entropy file)
 ./kinga generate
 
-# Split an existing entropy file (from 'generate') into 3 Shamir shares
+# Split it into 3 shares (any 2 recover it)
 ./kinga split
 
-# Split an existing wallet's mnemonic you already have, instead
-./kinga split --from-mnemonic "your twelve word mnemonic phrase goes here now"
+# Or split a wallet you already have; the mnemonic is read hidden from the terminal
+./kinga split --stdin
 
-# Distribute a share to a guardian as an encrypted Lightning keysend payment
-# (requires a running, unlocked LND node — see docs/regtest-setup.md)
-./kinga distribute
-
-# Recover the original mnemonic from any 2 of the 3 shares
+# Rebuild the mnemonic from any 2 shares
 ./kinga recover
 ```
 
-Run `./kinga <command>` with no further arguments to see each subcommand's expected prompts.
+Each share is a single line such as `kinga1-0a1b-2c3d-...` that carries its own checksum and set ID, so a mistyped character is caught immediately and no separate fingerprint has to be kept.
+
+Limitations: 12-word phrases only, and a BIP39 passphrase (the "25th word") is not covered by the shares.
 
 ### Test
 
@@ -65,15 +63,3 @@ go test ./... -v
 ```
 
 Live tests (in `internal/keysend` and `internal/integration`) skip automatically if the expected LND environment isn't present, so `go test ./...` is safe to run without any setup — it just won't exercise the live payment paths.
-
-Run the full suite:
-
-```bash
-go test ./... -v
-```
-
-Live tests (tagged in their names with `LiveRegtest`) require two running
-LND nodes and skip automatically if they aren't present — see
-[docs/regtest-setup.md] *(to be written)* for how to stand up the local
-two-node environment these tests run against.
-
