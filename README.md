@@ -35,7 +35,7 @@ Note: `go build ./...` alone checks that everything compiles but does **not** pr
 Kinga's CLI has three subcommands today. Sending a share to a guardian over Lightning keysend (`distribute`) exists as a library and is being wired into the CLI.
 
 ```bash
-# Create a brand-new 12-word wallet (prints the mnemonic, writes an entropy file)
+# Create a brand-new wallet: 12 words by default, or --words 24 (prints the mnemonic, writes an entropy file)
 ./kinga generate
 
 # Split it into 3 shares (any 2 recover it)
@@ -50,7 +50,7 @@ Kinga's CLI has three subcommands today. Sending a share to a guardian over Ligh
 
 Each share is a single line such as `kinga1-0a1b-2c3d-...` that carries its own checksum and set ID, so a mistyped character is caught immediately and no separate fingerprint has to be kept.
 
-Limitations: 12-word phrases only, and a BIP39 passphrase (the "25th word") is not covered by the shares.
+Limitations: a BIP39 passphrase (the "25th word") is not covered by the shares.
 
 ### Test
 

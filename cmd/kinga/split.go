@@ -19,8 +19,8 @@ import (
 func runSplit() {
 	fs := flag.NewFlagSet("split", flag.ExitOnError)
 	entropyFile := fs.String("entropy-file", "./kinga-entropy.bin", "entropy file written by 'kinga generate' (used when no mnemonic option is given)")
-	fromStdin := fs.Bool("stdin", false, "read an existing wallet's 12-word mnemonic from the terminal (hidden) or from piped input; recommended")
-	fromMnemonic := fs.String("from-mnemonic", "", "existing wallet's 12-word mnemonic as an argument; leaves the seed in your shell history, prefer --stdin")
+	fromStdin := fs.Bool("stdin", false, "read an existing wallet's mnemonic (12 to 24 words) from the terminal (hidden) or from piped input; recommended")
+	fromMnemonic := fs.String("from-mnemonic", "", "existing wallet's mnemonic as an argument; leaves the seed in your shell history, prefer --stdin")
 	fs.Parse(os.Args[2:])
 
 	if *fromStdin && strings.TrimSpace(*fromMnemonic) != "" {
@@ -79,16 +79,16 @@ func runSplit() {
 	fmt.Println("Copy each share exactly as shown; the dashes are optional when typing it back.")
 	if usedMnemonic {
 		fmt.Println()
-		fmt.Println("NOTE: these shares protect the 12 words only. If your wallet also uses a BIP39")
-		fmt.Println("passphrase (a \"25th word\"), it is NOT covered. Store it separately, or recovery")
-		fmt.Println("will open an empty wallet.")
+		fmt.Println("NOTE: these shares protect the mnemonic words only. If your wallet also uses a")
+		fmt.Println("BIP39 passphrase (a \"25th word\"), it is NOT covered. Store it separately, or")
+		fmt.Println("recovery will open an empty wallet.")
 	}
 }
 
 func readMnemonicStdin() (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
-		fmt.Fprint(os.Stderr, "Enter your 12-word mnemonic (input is hidden): ")
+		fmt.Fprint(os.Stderr, "Enter your mnemonic, 12 to 24 words (input is hidden): ")
 		b, err := term.ReadPassword(fd)
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
@@ -105,8 +105,8 @@ func readMnemonicStdin() (string, error) {
 
 func entropyFromMnemonic(raw string) ([]byte, error) {
 	words := strings.Fields(raw)
-	if len(words) != 12 {
-		return nil, fmt.Errorf("only 12-word phrases are supported right now; got %d words", len(words))
+	if _, err := bip39.EntropyBytesForWords(len(words)); err != nil {
+		return nil, fmt.Errorf("a mnemonic must have 12, 15, 18, 21 or 24 words; got %d", len(words))
 	}
 	entropy, err := bip39.FromMnemonic(strings.Join(words, " "))
 	if err != nil {
@@ -120,8 +120,8 @@ func readEntropyFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read entropy file %s: %w\n(run 'kinga generate' first, or use --stdin if you already have a wallet)", path, err)
 	}
-	if len(entropy) != 16 {
-		return nil, fmt.Errorf("entropy file %s must contain exactly 16 bytes, found %d", path, len(entropy))
+	if _, err := bip39.ToMnemonic(entropy); err != nil {
+		return nil, fmt.Errorf("entropy file %s is not valid wallet entropy: %w", path, err)
 	}
 	return entropy, nil
 }

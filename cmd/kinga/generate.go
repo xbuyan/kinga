@@ -10,10 +10,11 @@ import (
 
 func runGenerate() {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
+	words := fs.Int("words", 12, "mnemonic length: 12, 15, 18, 21 or 24")
 	entropyFile := fs.String("entropy-file", "./kinga-entropy.bin", "where to write the new wallet's entropy for 'kinga split' (an existing file is never overwritten)")
 	fs.Parse(os.Args[2:])
 
-	entropy, err := bip39.Generate()
+	entropy, err := bip39.GenerateWords(*words)
 	if err != nil {
 		fatalf("failed to generate entropy: %v", err)
 	}
@@ -38,7 +39,7 @@ func runGenerate() {
 
 	fmt.Println("=== Kinga: New Wallet ===")
 	fmt.Println()
-	fmt.Println("Your 12-word mnemonic. Write it on paper; anyone who sees it can take your funds:")
+	fmt.Printf("Your %d-word mnemonic. Write it on paper; anyone who sees it can take your funds:\n", *words)
 	fmt.Println()
 	fmt.Printf("  %s\n", mnemonic)
 	fmt.Println()
