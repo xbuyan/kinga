@@ -1,17 +1,20 @@
 ## Test Coverage
 
-Kinga has 35 tests total across its four components: 30 unit tests and
-5 tests that run live against real LND nodes on Bitcoin regtest rather
-than mocks.
+Kinga has 76 top-level tests across nine packages: 72 unit tests and
+4 live tests that run against real LND nodes on Bitcoin regtest rather
+than mocks. The count comes from `go test -list '.*' ./...`.
 
-| Component | Tests | What's covered |
+| Package | Tests | What's covered |
 |---|---|---|
-| `internal/bip39` | 9 unit | Known BIP39 test vectors (encode + decode), corrupted-checksum rejection, wrong-length rejection, entropy uniqueness, full round-trip |
-| `internal/shamir` | 11 unit | 2-of-3 reconstruction correctness, explicit threshold enforcement, one-share-reveals-nothing, exhaustive GF(256) inverse correctness (all 255 nonzero field elements), corrupted-share behavior documented |
-| `internal/recovery` | 5 unit | Valid reconstruction, wrong share count, mismatched shares, corrupted-share rejection via fingerprint verification, invalid combination |
-| `internal/log` | 5 unit | Chaining correctness, intact/empty chain verification, field-tampering detection, record-reordering detection |
-| `internal/keysend` | 4 unit + 3 live | Encryption round-trip, wrong-key rejection, tampered-ciphertext rejection (unit); live gRPC connection, live keysend send, live send-and-receive round trip against two independently-run LND regtest nodes |
-| `internal/integration` | 1 live | Full pipeline — generate, split, distribute via real keysend payments, hash-chain log, recover — against the same live two-node setup, no manual steps |
+| `cmd/kinga` | 13 unit | Share canonicalisation (wallet and passphrase shares, garbage and typo rejection), `~` expansion, default LND dir and path config, the `receive` share acceptor (accepts wallet and passphrase shares; rejects payments for another key, non-share data, bad checksums; enforces the expected set ID), `--expect-set-id` parsing |
+| `internal/bip39` | 12 unit | Known BIP39 vectors (12 and 24 words), round-trips for every supported word count, corrupted-checksum and wrong-word-count rejection, undefined lengths rejected, entropy uniqueness |
+| `internal/shamir` | 9 unit | Correct share count, empty-secret rejection, any 2 of 3 reconstruct, wrong share count rejected, one share reveals nothing, corrupted shares detected, mismatched lengths and duplicate x-coordinates rejected, GF(256) known values |
+| `internal/shareformat` | 9 unit | Encode/decode round-trip, tolerance of formatting, every single-character typo detected, malformed input rejected, passphrase kind kept separate, golden v0.1.1 shares still recover, end-to-end wallet recovery, shares from different wallets rejected |
+| `internal/recovery` | 9 unit | Legacy `Recover` (valid reconstruction, wrong share count, mismatched shares, corrupted share, invalid combination) and `RecoverWithSetID` (any two shares, wrong set ID, corrupted share, bad share count or set ID length) |
+| `internal/passphrase` | 7 unit | Pack/unpack round-trip, length hidden within a block, empty and too-long input rejected, corruption detected, any two shares recover, shares from different passphrases rejected, random set IDs |
+| `internal/log` | 5 unit | Append and chaining, intact and empty chains verify, field tampering detected, chain breaks detected |
+| `internal/keysend` | 8 unit + 3 live | Encryption round-trip, wrong private key and tampered ciphertext rejected, invalid pubkey rejected, four `ReceiveFromStream` tests (unit); live gRPC connection, live keysend send, live send-and-receive round trip against two independently-run LND regtest nodes |
+| `internal/integration` | 1 live | Full pipeline (generate, split, distribute via real keysend payments, hash-chain log, recover) against the same live two-node setup, no manual steps |
 
 ## Getting Started
 
