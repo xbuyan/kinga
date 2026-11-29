@@ -2,6 +2,7 @@ package keysend
 
 import (
 	"context"
+	"github.com/xbuyan/kinga/internal/testlock"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,7 @@ import (
 // Skips automatically if the expected files aren't present, so this
 // doesn't break `go test ./...` on machines without LND running.
 func TestClient_GetInfo_LiveRegtest(t *testing.T) {
+	testlock.Lock(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatalf("failed to get home dir: %v", err)

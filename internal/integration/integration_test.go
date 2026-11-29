@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/hex"
+	"github.com/xbuyan/kinga/internal/testlock"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,6 +31,7 @@ import (
 // network, matching how Kinga is meant to work: the owner always
 // holds one share themselves.
 func TestFullFlow_GenerateSplitDistributeLogRecover(t *testing.T) {
+	testlock.Lock(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatalf("failed to get home dir: %v", err)

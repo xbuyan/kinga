@@ -2,6 +2,7 @@ package keysend
 
 import (
 	"context"
+	"github.com/xbuyan/kinga/internal/testlock"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,6 +18,7 @@ import (
 // TLV record straight off the incoming payment. Skips automatically if
 // either node's expected files aren't present.
 func TestSendEncryptedShare_LiveRegtest(t *testing.T) {
+	testlock.Lock(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatalf("failed to get home dir: %v", err)
@@ -100,6 +102,7 @@ func TestSendEncryptedShare_LiveRegtest(t *testing.T) {
 // just that the sender saw SUCCEEDED, but that the intended recipient
 // can actually recover what was sent.
 func TestSendAndReceiveEncryptedShare_LiveRegtest(t *testing.T) {
+	testlock.Lock(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatalf("failed to get home dir: %v", err)
