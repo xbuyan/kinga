@@ -47,6 +47,7 @@ intermediary — using Bitcoin's own Lightning Network as the transport.
 | Guardian's Lightning node is compromised, revealing their share | **Not mitigated.** A compromised guardian device with the share already decrypted and stored is a real gap — no secret-hygiene measures (memory zeroing, encrypted-at-rest storage guidance) currently exist | **High — explicit known gap** |
 | Sybil or eclipse attack against payment routing, preventing or intercepting distribution | **Not analyzed.** Lightning's routing layer has its own known attack surface (routing-node visibility, timing/amount correlation, channel-jamming); Kinga inherits whatever LND's own posture is, unmodified | **Unaddressed — flagged for future work** |
 | Distributing node (the owner's) is itself compromised before distribution | **Not mitigated.** No hardening guidance yet for the machine running the split/distribute flow | **High — explicit known gap** |
+| Receiver accepts the wrong payment: `receive` subscribes to new invoices only (no backlog) and returns the first settled invoice carrying a Kinga record, whatever key it was encrypted to. ECIES with a fresh ephemeral key ties the ciphertext to the guardian's public key but does not authenticate the sender. | Found by the live regtest tests: two test packages using one guardian node made the receiver return another payment's share, and decryption failed with an authentication error. The test race is fixed (live tests serialised with a file lock); `receive` itself is unchanged. | **Open.** Anyone who knows a guardian's Kinga public key and can pay their node can send a validly encrypted forged or junk share. If it settles first it is returned instead of the real one, so the guardian may record a useless share or never get the real one. Not yet mitigated: sender authentication (for example an owner signature the guardian verifies), skipping payments that fail to decrypt and continuing to wait, and an out-of-band check of share number and set ID. |
 
 ### 3.3 Recovery (`internal/recovery`)
 
@@ -124,3 +125,5 @@ In rough priority order, based on the analysis above:
 5. No formal threat modeling yet done *per downstream project* — this
    document covers Kinga's own surface and flags inheritance, but Orizu,
    Deni, Aegis, and Sentinel will each need their own addendum once built.
+6. No sender authentication on received shares: `receive` returns the first settled Kinga-record payment, so a forged
+   or stray payment can displace the real share (see §3.2).
