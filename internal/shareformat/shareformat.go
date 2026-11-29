@@ -1,10 +1,11 @@
 // Package shareformat turns a Shamir share into one self-checking,
 // human-friendly string and back:
 //
-//	kinga1-<hex of: x | setID | y-bytes | checksum>, grouped by 4 with dashes
+//	<prefix>-<hex of: x | setID | y-bytes | checksum>, grouped by 4 with dashes
 //
-// The checksum catches typos; the set ID lets recovery confirm that
-// shares belong together without the user typing a fingerprint.
+// Two kinds exist: wallet-seed shares ("kinga1") and BIP39-passphrase
+// shares ("kingap1"). The checksum is domain-separated by prefix, so a
+// share of one kind can never be mistaken for the other.
 package shareformat
 
 import (
@@ -20,8 +21,10 @@ import (
 )
 
 const (
-	// Prefix identifies a Kinga share and its format version.
+	// Prefix identifies a wallet-seed share and its format version.
 	Prefix = "kinga1"
+	// PassphrasePrefix identifies a share of the wallet's BIP39 passphrase.
+	PassphrasePrefix = "kingap1"
 
 	checksumLen = 4
 	groupSize   = 4
@@ -35,15 +38,30 @@ var (
 	ErrInvalidShare = errors.New("shareformat: invalid share")
 )
 
-func checksum(body []byte) []byte {
+func checksum(prefix string, body []byte) []byte {
 	h := sha256.New()
-	h.Write([]byte(Prefix + ":"))
+	h.Write([]byte(prefix + ":"))
 	h.Write(body)
 	return h.Sum(nil)[:checksumLen]
 }
 
-// Encode renders a share and its set ID as a single string.
-func Encode(s shamir.Share, setID []byte) (string, error) {
+// Encode renders a wallet-seed share and its set ID as one string.
+func Encode(s shamir.Share, setID []byte) (string, error) { return encode(Prefix, s, setID) }
+
+// Decode parses a wallet-seed share string.
+func Decode(text string) (shamir.Share, []byte, error) { return decode(Prefix, text) }
+
+// EncodePassphrase renders a passphrase share and its set ID as one string.
+func EncodePassphrase(s shamir.Share, setID []byte) (string, error) {
+	return encode(PassphrasePrefix, s, setID)
+}
+
+// DecodePassphrase parses a passphrase share string.
+func DecodePassphrase(text string) (shamir.Share, []byte, error) {
+	return decode(PassphrasePrefix, text)
+}
+
+func encode(prefix string, s shamir.Share, setID []byte) (string, error) {
 	if s.X == 0 {
 		return "", fmt.Errorf("%w: share number must be 1-255", ErrInvalidShare)
 	}
@@ -58,19 +76,19 @@ func Encode(s shamir.Share, setID []byte) (string, error) {
 	body = append(body, s.X)
 	body = append(body, setID...)
 	body = append(body, s.YVal...)
-	body = append(body, checksum(body)...)
+	body = append(body, checksum(prefix, body)...)
 
-	return Prefix + "-" + group(hex.EncodeToString(body)), nil
+	return prefix + "-" + group(hex.EncodeToString(body)), nil
 }
 
-// Decode parses a share string. It tolerates upper case, spaces or
-// dashes between groups, and surrounding whitespace.
-func Decode(text string) (shamir.Share, []byte, error) {
+// decode tolerates upper case, spaces or dashes between groups, and
+// surrounding whitespace.
+func decode(prefix, text string) (shamir.Share, []byte, error) {
 	cleaned := strings.ToLower(strings.TrimSpace(text))
-	if !strings.HasPrefix(cleaned, Prefix) {
+	if !strings.HasPrefix(cleaned, prefix) {
 		return shamir.Share{}, nil, ErrWrongPrefix
 	}
-	cleaned = strings.TrimPrefix(cleaned, Prefix)
+	cleaned = strings.TrimPrefix(cleaned, prefix)
 	cleaned = strings.Map(func(r rune) rune {
 		switch r {
 		case '-', ' ', '\t', '\r', '\n':
@@ -88,7 +106,7 @@ func Decode(text string) (shamir.Share, []byte, error) {
 	}
 
 	body, sum := raw[:len(raw)-checksumLen], raw[len(raw)-checksumLen:]
-	if !bytes.Equal(sum, checksum(body)) {
+	if !bytes.Equal(sum, checksum(prefix, body)) {
 		return shamir.Share{}, nil, ErrChecksum
 	}
 
