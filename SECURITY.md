@@ -11,12 +11,8 @@ mainnet use.**
 
 ## What has been verified
 
-- 30 unit tests across all four components (entropy generation and BIP39
-  encoding, Shamir secret sharing over GF(256), recovery/reconstruction,
-  hash-chained distribution logging).
-- 4 live integration tests against real LND nodes on Bitcoin regtest,
-  including a full send-and-receive round trip of an encrypted Shamir share
-  as an actual Lightning keysend payment.
+- The Go test suite (`go test ./...`) passes at v0.1.5 across all packages, including live tests against real LND nodes on Bitcoin regtest. Those live tests skip themselves when the regtest nodes are not running, and since v0.1.5 they take a shared file lock so packages cannot interfere with each other.
+- The command-line flow was run by hand on regtest (29 Nov 2026): guardian-key, split, split --passphrase, distribute of wallet and passphrase shares over real keysend payments, receive with a guardian key file, verify-log (hash chain intact) and recover --passphrase (recovered the test mnemonic and passphrase).
 - 1 full end-to-end pipeline test: generate entropy → split into 3 shares →
   distribute 2 via real keysend payments to a second, independently-run node
   → log both distributions as hash-chained, tamper-evident records → recover
@@ -37,11 +33,7 @@ breakdown.
   been on regtest, which is fully controlled and does not expose real
   network conditions — routing failures, peer availability, timing
   variance under load.
-- **Threat model is not yet formally written up.** Known open questions
-  include: guardian device compromise (vs. simple loss, which the 2-of-3
-  threshold already tolerates), Sybil/eclipse attacks against keysend
-  routing, and operational security for the distributing node itself,
-  which will hold real value once deployed.
+- **The threat model is a self-assessment, not an external review.** [THREAT_MODEL.md](./THREAT_MODEL.md) covers each component and lists the open risks; the main ones are guardian device compromise (vs. simple loss, which the 2-of-3 threshold already tolerates), shares being received without sender authentication, Sybil/eclipse attacks against keysend routing, and operational security for the distributing node, which will hold real value once deployed.
 - **No secret-hygiene hardening.** Sensitive byte slices (entropy, share
   values, decryption keys) are not currently zeroed from memory after use,
   and no protection against swap-to-disk or core-dump exposure is in place.
@@ -62,7 +54,6 @@ timeline:
 Until both are complete, Kinga should be treated as a research and
 demonstration project, not a custody tool for real funds.
 
-## Reporting a vulnerability
 ## Reporting a vulnerability
 
 Please report security vulnerabilities privately via email to

@@ -1,11 +1,11 @@
 # Kinga Threat Model
 
-*Status: MVP-stage self-assessment, not a substitute for external audit. See [SECURITY.md](./SECURITY.md) for overall project status.*
+*Status: MVP-stage self-assessment, not a substitute for external audit. See [SECURITY.md](./SECURITY.md) for overall project status. Last reviewed against the code at v0.1.5 (29 Nov 2026).*
 
 ## 1. What Kinga protects
 
 The asset under protection is a person's Bitcoin savings, represented as
-128 bits of entropy encoded into a 12-word BIP39 mnemonic. The core claim
+128 to 256 bits of entropy encoded into a 12- to 24-word BIP39 mnemonic (`split` accepts 12, 15, 18, 21 or 24 words). The core claim
 Kinga makes: this secret can be split into 3 shares such that any 2
 reconstruct it exactly, 1 alone reveals nothing, and shares can be
 distributed to trusted guardians without a bank, company, or government
@@ -34,7 +34,7 @@ intermediary — using Bitcoin's own Lightning Network as the transport.
 |---|---|---|
 | Weak/predictable entropy source | `crypto/rand` exclusively, never `math/rand`; verified via a defensive short-read check even though the OS API is documented never to short-read | Low — standard, well-understood mitigation |
 | Bit-packing/checksum bug producing wrong mnemonics | Delegated to `go-bip39`, an externally audited library, rather than hand-rolled — a deliberate reversal from an initial hand-rolled draft | Low, bounded by that library's own audit history |
-| Custom Shamir/GF(256) implementation bug | 11 unit tests including exhaustive verification of all 255 nonzero field-element inverses; ECDH portion uses `btcec`'s audited `GenerateSharedSecret` rather than hand-rolled elliptic curve arithmetic | **Not externally audited** — this is hand-rolled cryptographic code and is the single highest-risk component in the codebase today |
+| Custom Shamir/GF(256) implementation bug | Unit tests in `internal/shamir` including exhaustive verification of all 255 nonzero field-element inverses; ECDH portion uses `btcec`'s audited `GenerateSharedSecret` rather than hand-rolled elliptic curve arithmetic | **Not externally audited** — this is hand-rolled cryptographic code and is the single highest-risk component in the codebase today |
 | Reconstructing with a wrong-threshold assumption (e.g. code expecting 3-of-3 silently "succeeding" on the wrong math) | `Combine` explicitly checks `len(shares) == threshold`; threshold is never inferred from share count | Low |
 
 ### 3.2 Distribution (`internal/keysend`)
@@ -47,14 +47,20 @@ intermediary — using Bitcoin's own Lightning Network as the transport.
 | Guardian's Lightning node is compromised, revealing their share | **Not mitigated.** A compromised guardian device with the share already decrypted and stored is a real gap — no secret-hygiene measures (memory zeroing, encrypted-at-rest storage guidance) currently exist | **High — explicit known gap** |
 | Sybil or eclipse attack against payment routing, preventing or intercepting distribution | **Not analyzed.** Lightning's routing layer has its own known attack surface (routing-node visibility, timing/amount correlation, channel-jamming); Kinga inherits whatever LND's own posture is, unmodified | **Unaddressed — flagged for future work** |
 | Distributing node (the owner's) is itself compromised before distribution | **Not mitigated.** No hardening guidance yet for the machine running the split/distribute flow | **High — explicit known gap** |
-| Receiver accepts the wrong payment: `receive` subscribes to new invoices only (no backlog) and returns the first settled invoice carrying a Kinga record, whatever key it was encrypted to. ECIES with a fresh ephemeral key ties the ciphertext to the guardian's public key but does not authenticate the sender. | Found by the live regtest tests: two test packages using one guardian node made the receiver return another payment's share, and decryption failed with an authentication error. The test race is fixed (live tests serialised with a file lock); `receive` itself is unchanged. | **Open.** Anyone who knows a guardian's Kinga public key and can pay their node can send a validly encrypted forged or junk share. If it settles first it is returned instead of the real one, so the guardian may record a useless share or never get the real one. Not yet mitigated: sender authentication (for example an owner signature the guardian verifies), skipping payments that fail to decrypt and continuing to wait, and an out-of-band check of share number and set ID. |
+| Receiver accepts the wrong payment: `receive` subscribes to new invoices only (no backlog) and returns the first settled invoice carrying a Kinga record, whatever key it was encrypted to. ECIES with a fresh ephemeral key ties the ciphertext to the guardian's public key but does not authenticate the sender. | Found by the live regtest tests: two test packages sharing one guardian node made the receiver return another payment's share, and decryption failed with an authentication error. The test race is fixed (live tests are serialised with a file lock, v0.1.5). In the CLI, a payment that cannot be decrypted makes `kinga receive` stop with an error instead of waiting for the next one, and a payment that decrypts to a well-formed share is printed as the share. `receive` does not check the share number or set ID against anything. | **Open.** Anyone who knows a guardian's Kinga public key and can pay their node can send a validly encrypted forged or junk share. Junk aborts the receive run; a well-formed forgery is displayed as if it were the real share and may be written down by the guardian. A later `kinga receive` run cannot read an earlier payment. Not yet mitigated: sender authentication (for example an owner signature the guardian verifies), skipping undecryptable payments instead of aborting, and an out-of-band check of share number and set ID. |
+| Owner encrypts a share to the wrong key: the guardian's Kinga public key reaches the owner out of band and `distribute` takes it as a flag | `distribute` encrypts to the key it is given and never asks the owner to confirm a fingerprint with the guardian. The guardian's Lightning node key is a separate flag with no link to the Kinga key. | **Open.** A substituted key (for example an attacker answering in place of the guardian) yields a share only the attacker can decrypt. Verifying the key over a second channel is the owner's responsibility; the tool does not help. |
 
-### 3.3 Recovery (`internal/recovery`)
+### 3.3 Recovery (`internal/recovery`, `internal/shareformat`, `cmd/kinga/recover.go`)
+
+Wallet shares are one-line strings (`kinga1-...`) carrying the share number, a set ID, the share value and a 4-byte checksum. `kinga recover` takes exactly two shares and combines them locally.
 
 | Threat | Mitigation | Residual risk |
 |---|---|---|
-| Shamir reconstruction "succeeds" on corrupted or mismatched shares, producing a wrong wallet silently | This was a real bug caught during development: BIP39's checksum alone could not detect this, since it's recomputed from whatever entropy `Combine` produces. Fixed with an independent SHA-256 fingerprint of the original entropy, checked before mnemonic conversion. Explicit test coverage. | Low — resolved, but the fact this shipped once as a real vulnerability is itself informative about how subtle this failure class is |
-| Recovery attempted over a network, exposing reconstructed entropy | Recovery is explicitly local-only — `internal/recovery` has no network imports by design, verifiable by inspection | Low |
+| A share is mistyped or truncated when copied back by hand | The share string ends in a 4-byte checksum, domain-separated by prefix (`kinga1` wallet, `kingap1` passphrase), so a share of one kind cannot be read as the other. `recover` rejects a bad share with a specific message and allows 3 attempts per share. | Low. The checksum catches typos, not an adversary. |
+| Shamir reconstruction "succeeds" on corrupted or mismatched shares, producing a wrong wallet silently | A real bug caught during development: the BIP39 checksum is recomputed from whatever entropy `Combine` produces, so it cannot detect this. Every wallet share therefore carries a set ID derived from the original entropy. `recover` checks that both shares carry the same set ID and that the entropy recovered from them reproduces it (`RecoverWithSetID`) before converting to a mnemonic. Until v0.1.0 a fingerprint the user had to keep and type in did this job; v0.1.1 moved it onto the shares. | Low. A wrong share makes recovery fail instead of producing a wrong wallet. With only two shares the tool cannot say which one is wrong. |
+| The set ID printed on every wallet share lets a single guardian test guesses of the secret | The set ID is derived from the entropy, so a guardian holding a candidate mnemonic can check it against their share offline. | Low for random entropy; **higher for an imported wallet with weak or well-known entropy**. The passphrase set avoids this by design (3.5); the wallet set does not. |
+| Recovery attempted over a network, exposing reconstructed entropy | Recovery is local-only: `internal/recovery` has no network imports by design, verifiable by inspection, and `kinga recover` reads shares from standard input. | Low |
+| Recovered secrets remain on screen | `recover` prints the mnemonic (and, with `--passphrase`, the passphrase) to the terminal; nothing is written to disk. | Medium: scrollback and screen capture are the owner's responsibility (3.6). |
 
 ### 3.4 Distribution log (`internal/log`)
 
@@ -62,6 +68,28 @@ intermediary — using Bitcoin's own Lightning Network as the transport.
 |---|---|---|
 | Log entries tampered with after the fact | Hash-chained records; `Verify` re-reads from disk (never trusts an in-memory cache) specifically so it catches tampering that happened outside the running process; tested against both single-field tampering and record reordering | Low |
 | Log itself leaks the secret or a guardian's decryption capability | Log stores only a hash of the encrypted share (`SHA256` of the exact ciphertext bytes sent), never plaintext, never a key | Low |
+
+### 3.5 Passphrase share set (`internal/passphrase`, `split --passphrase`, `recover --passphrase`)
+
+A wallet that uses a BIP39 passphrase (the "25th word") can have it protected by its own 2-of-3 share set, held by different guardians from the seed set. The passphrase is packed as a length byte, the passphrase, zero padding and an 8-byte integrity tag, padded to a multiple of 32 bytes, then Shamir-split like the seed. Passphrase shares use the prefix `kingap1` and travel over the same keysend path as wallet shares. On 29 Nov 2026 a passphrase share was sent to a guardian over live regtest keysend and logged, and `recover --passphrase` recovered both the mnemonic and the passphrase.
+
+| Threat | Mitigation | Residual risk |
+|---|---|---|
+| Two seed guardians collude | They recover the mnemonic but not the passphrase; the mnemonic alone derives a different, empty wallet. | Medium: only holds if no one holds two shares of each set. Kinga does not enforce disjoint guardians (`--guardian-id` is a free-text label); the choice is the owner's. |
+| One passphrase guardian tries to guess the passphrase offline | The integrity tag sits inside the secret and only appears once two shares are combined, and the passphrase set ID is random rather than a hash. Nothing printed on a share can confirm a guess. | Low |
+| A share reveals the passphrase length | Packing pads to a multiple of 32 bytes, so a share shows only the length class (up to 23 bytes, 24 to 55, and so on). | Low |
+| Wrong, corrupted or mismatched passphrase shares combine into a wrong passphrase | `recover --passphrase` checks the share prefix and checksum, that both shares carry the same set ID and different share numbers, and the integrity tag after combining; on failure it refuses with a specific message instead of printing a result. | Low |
+| A passphrase set from a different split is accepted | The passphrase set is not cryptographically linked to the wallet set. `recover --passphrase` accepts any internally consistent pair, and BIP39 has no passphrase validity check: a wrong passphrase simply opens another, empty wallet. | **Open.** Medium: the owner must label the sets and check the recovered wallet (for example, a known address) before relying on it. |
+| The passphrase is held in process memory as a Go string | Entered hidden on a terminal and confirmed twice there; piped input skips the confirmation. Go strings cannot be reliably zeroed. | Medium; same class as the memory-hygiene gap in SECURITY.md. |
+
+### 3.6 Command-line handling of secrets (`cmd/kinga`)
+
+| Threat | Current behaviour | Residual risk |
+|---|---|---|
+| The seed leaks through shell history | `split --stdin` reads the mnemonic hidden on a terminal or from piped input; `--from-mnemonic` takes it as an argument and prints a warning that it lands in shell history. | Medium: the argument form still exists. |
+| Entropy is left on disk | `kinga generate` writes the entropy, unencrypted, to a file (`./kinga-entropy.bin` by default) that `split` reads; `split` does not remove it. | **High if the file is left behind:** it is the whole secret in the clear. |
+| Shares are visible in the terminal | `split` prints all three wallet shares, including the owner's, in one run; `distribute` reads the pasted share with the typed text visible; `receive` prints the received share; `recover` prints the mnemonic. | Medium: scrollback, session logging and screen capture. Same exposure as the distributing-node gap in 3.2. |
+| The guardian's private key is read from disk | `receive` reads the guardian's private key from a plain hex file (`--key-file`); there is no passphrase protection. | **High if the guardian's device is compromised;** see 3.2. |
 
 ## 4. Explicitly out of scope for the current MVP
 
@@ -115,15 +143,11 @@ pressure it.
 
 In rough priority order, based on the analysis above:
 
-1. No external audit of the hand-rolled Shamir/GF(256) implementation.
-2. No secret-hygiene hardening (memory zeroing, at-rest protection) on
-   either the owner's or guardians' devices.
-3. No analysis of Lightning routing-layer attack surface (Sybil/eclipse)
-   as it applies to keysend-based share distribution specifically.
-4. No guidance or hardening for the distributing node's own operational
-   security.
-5. No formal threat modeling yet done *per downstream project* — this
-   document covers Kinga's own surface and flags inheritance, but Orizu,
-   Deni, Aegis, and Sentinel will each need their own addendum once built.
-6. No sender authentication on received shares: `receive` returns the first settled Kinga-record payment, so a forged
-   or stray payment can displace the real share (see §3.2).
+1. No external audit of the hand-rolled Shamir/GF(256) implementation, the ECIES composition and the keysend record protocol.
+2. No secret-hygiene hardening: no zeroing of key material, a plaintext guardian key file, a plaintext entropy file from `generate`, and secrets shown on the terminal (3.6).
+3. Shares are received without sender authentication, and the owner is never asked to confirm a guardian's key (3.2): a forged share can be displayed as the real one.
+4. No hardening guidance for the distributing node, which sees all three shares during `split` (3.2, 3.6).
+5. No analysis of Lightning routing-layer attack surface (Sybil/eclipse) as it applies to keysend-based distribution.
+6. The passphrase share set is not linked to the wallet set, and the wallet set ID lets a single guardian test guesses against weak entropy (3.3, 3.5).
+7. Only regtest has been exercised; there is no testnet deployment yet (see SECURITY.md).
+8. No formal threat modeling yet done *per downstream project*: this document covers Kinga's own surface and flags inheritance, but Orizu, Deni, Aegis and Sentinel will each need their own addendum once built.
