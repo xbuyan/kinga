@@ -66,3 +66,88 @@ go test ./... -v
 ```
 
 Live tests (in `internal/keysend` and `internal/integration`) skip automatically if the expected LND environment isn't present, so `go test ./...` is safe to run without any setup — it just won't exercise the live payment paths.
+
+## Roadmap (work in progress)
+
+Kinga is at an early but working stage: the cryptographic core and the Lightning delivery path are built and tested on Bitcoin regtest. This section describes the eight workstreams that turn it into a tool ordinary families and communities can use, and what each one achieves. Everything here is **planned** unless marked otherwise, and each workstream states its current status.
+
+### Current stage and how each gap is addressed
+
+| Today (v0.1.6) | Planned solution | Workstream |
+|---|---|---|
+| Command-line interface | A web front end, then Android, with guided split, distribute and recovery flows designed for non-technical users | 4 |
+| Guardians need their own Lightning node | Node-free delivery over encrypted Nostr messages, QR codes and printable paper shares | 1 |
+| Received shares are not tied to a sender | Owner-signed shares that guardians verify against a pinned owner key | 2 |
+| A guardian's share is returned by hand | An encrypted return path over the same transport | 2 |
+| Share format is defined only in code | A published specification with test vectors and a SLIP-39 comparison | 3 |
+| Recovery is not checked against a real wallet | Recovery tested in real wallets, with an address check before funds move | 5 |
+| No fuzzing, CI or audit yet | Fuzz tests, CI with vulnerability scanning, signed releases, an independent audit | 6 |
+| Developer-oriented, English-only documentation | Swahili user guides, a plain-language threat model, community workshops | 8 |
+
+### Build order
+
+Signed shares and the return path (2) change the message format, so the format specification (3) follows them. The front end and pilot (4) depend on node-free guardians (1). Hardening (6), upstream work (7) and documentation (8) run alongside everything else.
+
+### 1. Node-free guardians
+
+**Solution.** Delivery becomes pluggable. The encryption of each share to the guardian's key stays exactly as it is; only the channel changes. Planned channels: encrypted Nostr messages (evaluating NIP-44 encryption and NIP-17 private messages), QR codes, and printable paper shares. The share format already carries a checksum that catches every single-character typo, which suits hand-copied paper shares. A guardian then needs only a phone or a piece of paper. Lightning keysend remains available for guardians who run a node.
+
+**Outcome.** A grandmother, a pastor or a neighbour can be a guardian. Kinga stops being limited to Lightning operators and becomes something a whole community can use.
+
+**Status.** Not started.
+
+### 2. Authenticated shares and a recovery return path
+
+**Solution.** The owner signs each delivery, binding it to the set ID, the share number and the intended guardian. Guardians pin the owner's public key, so a share from anyone else is rejected and logged. A return path lets a guardian send their share back, encrypted to the owner's key, over the same transport used to deliver it. Replay, wrong-guardian and wrong-set cases each get explicit tests.
+
+**Outcome.** A guardian knows who sent a share, and recovery no longer depends on phone calls and hand-copied hex. The owner can recover with only a key and two guardians.
+
+**Status.** Not started.
+
+### 3. A published share-format specification
+
+**Solution.** A written specification of the share formats, with versioning rules and published test vectors. The existing golden tests, which prove that v0.1.1 shares still recover, are the starting point. It includes an honest comparison with SLIP-39 that explains where Kinga differs and why. It is written after workstream 2 so that signing is included in the first public version.
+
+**Outcome.** Shares can be recovered without Kinga's own binary, so users are never locked in, and independent reviewers can check the design.
+
+**Status.** Not started.
+
+### 4. A front end for non-technical users, and a user pilot
+
+**Solution.** The command-line tool is the first stage: it proves the cryptography and the delivery path. The product built on it is a web front end, with an Android client evaluated next. It offers guided, step-by-step split, distribute and recovery flows, plain-language explanations and clear error messages, all calling the same tested core library. Secrets are handled on the user's own device and no server holds shares. The front end is tested with real people on testnet or signet, with the aim that participants complete a split, a distribution and a recovery without help. Where they cannot, the interface is changed. The intended pilot community is Afribit Africa in Kibera; the approach to them is still to be made.
+
+**Outcome.** Kinga becomes usable by the people it is designed for, and its design is checked against real users instead of assumptions. Mainnet use waits for the audit in workstream 6.
+
+**Status.** Not started.
+
+### 5. Wallet interoperability
+
+**Solution.** Recovery is documented and tested end to end in widely used wallets (for example Sparrow). Before any funds move, Kinga derives and shows the first receiving address of the recovered seed so the user can compare it with the wallet they had. BDK and output descriptors are evaluated for stronger verification.
+
+**Outcome.** The worst failure for a recovery tool is a recovery that looks successful but restores the wrong wallet. This check catches it before it matters.
+
+**Status.** Not started.
+
+### 6. Security hardening and audit
+
+**Solution.** Go native fuzz tests for the share decoder, Shamir combine and passphrase unpacking; `govulncheck` and `gosec` in a CI workflow that runs on every push; reproducible, signed releases; a review of how secrets are held in memory, including the limits Go's garbage collector places on wiping them; and a real audit quote that replaces the budget placeholder. Mainnet use is gated on the audit.
+
+**Outcome.** Reviewers can see that parser bugs and memory handling, the places most likely to hold flaws, are tested continuously, and the audit is scoped on evidence.
+
+**Status.** Not started.
+
+### 7. Upstream contributions
+
+**Solution.** Problems met while building Kinga, such as regtest nodes reporting as not synced until a block is mined and keysend behaviour that is easy to misuse, are documented and, where appropriate, fixed or reported upstream in LND and other Go Bitcoin and Lightning projects. Kinga's own regtest guide is extended so that others can reproduce the live tests.
+
+**Outcome.** The projects Kinga depends on improve, Kinga's author builds a public record in them, and the next developer saves the debugging time.
+
+**Status.** Not started.
+
+### 8. Documentation, writing and teaching
+
+**Solution.** Swahili user guides, a plain-language version of the threat model, and talks and workshops at local Bitcoin and developer communities. Documentation in the users' own language is treated as part of the security model, since people can only protect what they understand.
+
+**Outcome.** Adoption by communities that cannot audit the code but can decide whether to trust the tool.
+
+**Status.** Not started.
