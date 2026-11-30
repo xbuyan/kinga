@@ -1,3 +1,13 @@
+# Kinga
+
+[![ci](https://github.com/xbuyan/kinga/actions/workflows/ci.yml/badge.svg)](https://github.com/xbuyan/kinga/actions/workflows/ci.yml)
+
+**Kinga** (Kiswahili for "protect") helps people keep control of their Bitcoin savings when a phone is lost or stolen, or has to be left behind in an emergency. It splits a wallet's recovery seed into three shares so that any two can restore it and one alone reveals nothing, then delivers the shares to trusted guardians over the Lightning Network.
+
+It is built for communities in East Africa that have lived through political instability and forced displacement, where a single phone or a single written seed phrase is a single point of failure.
+
+**Status:** early but working. The cryptographic core, Lightning delivery and fully local recovery are built and tested on Bitcoin regtest (v0.1.6). Kinga has not had an independent audit and is not ready for mainnet funds. The [Roadmap](#roadmap-work-in-progress) describes what is being built next, and the [Test Coverage](#test-coverage) table shows what is verified today. Security documents: [SECURITY.md](./SECURITY.md) and [THREAT_MODEL.md](./THREAT_MODEL.md).
+
 ## Test Coverage
 
 Kinga has 76 top-level tests across nine packages: 72 unit tests and
@@ -83,7 +93,7 @@ Signed shares and the return path (2) change the message format, so the format s
 
 **Outcome.** Reviewers can see that parser bugs and memory handling, the places most likely to hold flaws, are tested continuously, and the audit is scoped on evidence.
 
-**Status.** In progress: CI added (gofmt, vet, tests and govulncheck on every push). Fuzzing, signed releases, the memory review and the audit are not started.
+**Status.** In progress. CI runs gofmt, vet, the tests and `govulncheck` on every push. The first `govulncheck` run found 17 reachable vulnerabilities in the Go standard library and three dependencies; all were fixed by moving to Go 1.26.11 and updating `x/net`, `grpc`, `runc` and `klauspost/compress`, and the scan now reports none reachable from Kinga code. Fuzzing, signed releases, the memory review and the audit are not started.
 
 ### 7. Upstream contributions
 
