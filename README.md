@@ -10,7 +10,7 @@ It is built for communities in East Africa that have lived through political ins
 
 ## Test Coverage
 
-Kinga has 76 top-level tests across nine packages: 72 unit tests and
+Kinga has 85 top-level tests across ten packages: 81 unit tests and
 4 live tests that run against real LND nodes on Bitcoin regtest rather
 than mocks. The count comes from `go test -list '.*' ./...`.
 
@@ -25,6 +25,7 @@ than mocks. The count comes from `go test -list '.*' ./...`.
 | `internal/log` | 5 unit | Append and chaining, intact and empty chains verify, field tampering detected, chain breaks detected |
 | `internal/keysend` | 8 unit + 3 live | Encryption round-trip, wrong private key and tampered ciphertext rejected, invalid pubkey rejected, four `ReceiveFromStream` tests (unit); live gRPC connection, live keysend send, live send-and-receive round trip against two independently-run LND regtest nodes |
 | `internal/integration` | 1 live | Full pipeline (generate, split, distribute via real keysend payments, hash-chain log, recover) against the same live two-node setup, no manual steps |
+| `internal/delivery` | 9 unit | Signed delivery envelope: round trip, an old unsigned share is recognised as not an envelope, wrong owner key, wrong guardian (no forwarding), tampered share, tampered signature, truncated and padded input, fresh delivery IDs, bad input to Seal |
 
 ## Roadmap (work in progress)
 
@@ -63,7 +64,9 @@ Signed shares and the return path (2) change the message format, so the format s
 
 **Outcome.** A guardian knows who sent a share, and recovery no longer depends on phone calls and hand-copied hex. The owner can recover with only a key and two guardians.
 
-**Status.** Not started.
+**Design decisions.** The owner signing key is a separate key file (permissions 0600) that the owner backs up on its own, and it is designed so that it can later be backed up as its own Kinga share set. Deriving it from the wallet seed was rejected because the key is needed exactly when the seed has been lost. If the owner loses the signing key, a guardian who personally verifies the owner out of band (a video call, a question only the owner can answer, and the set ID) may release the share through a documented manual release that writes an entry to the log; a signed request stays the preferred path. For guardians, the owner public key option is optional with a loud warning in v0.2 and becomes mandatory one release later.
+
+**Status.** In progress. The signed delivery envelope (`internal/delivery`: an owner Schnorr signature over the share, bound to the guardian it is addressed to) is built and tested. Owner key generation, wiring into `distribute` and `receive`, the manual release and the return path are not started.
 
 ### 3. A published share-format specification
 
