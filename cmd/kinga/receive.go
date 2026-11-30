@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"flag"
@@ -23,6 +22,7 @@ type receivedShare struct {
 	Canonical    string
 	Share        shamir.Share
 	IsPassphrase bool
+	OwnerPub     []byte
 	SetID        []byte
 }
 
@@ -52,28 +52,6 @@ func parseReceivedShare(text string) (receivedShare, error) {
 	return receivedShare{Canonical: canonical, Share: sh, SetID: id}, nil
 }
 
-// newShareAcceptor returns the per-payment check for 'kinga receive': the
-// payment must decrypt with the guardian key, decode as a valid Kinga
-// share and, when wantSetID is not nil, carry that set ID. Only an
-// accepted share is written to out.
-func newShareAcceptor(priv *btcec.PrivateKey, wantSetID []byte, out *receivedShare) func(*keysend.EncryptedShare) error {
-	return func(enc *keysend.EncryptedShare) error {
-		plaintext, err := keysend.DecryptShare(priv, enc)
-		if err != nil {
-			return fmt.Errorf("not encrypted to your key, or damaged in transit")
-		}
-		rs, err := parseReceivedShare(string(plaintext))
-		if err != nil {
-			return fmt.Errorf("decrypted, but it is not a valid Kinga share: %w", err)
-		}
-		if wantSetID != nil && !bytes.Equal(rs.SetID, wantSetID) {
-			return fmt.Errorf("it carries set ID %x, not the expected %x", rs.SetID, wantSetID)
-		}
-		*out = rs
-		return nil
-	}
-}
-
 func parseExpectedSetID(s string) ([]byte, error) {
 	cleaned := strings.ToLower(strings.Join(strings.Fields(s), ""))
 	b, err := hex.DecodeString(cleaned)
@@ -97,6 +75,7 @@ func runReceive() {
 	lndDir := fs.String("lnd-dir", defaultLndDir(), "your LND data directory")
 	network := fs.String("network", "regtest", "the bitcoin network LND runs on")
 	expectSetID := fs.String("expect-set-id", "", "only accept a share carrying this set ID: the hex 'Set ID' that 'kinga split' printed, which the owner tells you over a separate channel")
+	ownerPubKey := fs.String("owner-pubkey", "", "the owner public key (64 hex characters) printed by kinga owner-key; when given, only deliveries signed by that key are accepted")
 	fs.Parse(os.Args[2:])
 
 	var wantSetID []byte
@@ -108,6 +87,16 @@ func runReceive() {
 		}
 	}
 
+	var ownerPub []byte
+	if strings.TrimSpace(*ownerPubKey) != "" {
+		var oerr error
+		ownerPub, oerr = parseOwnerPubKey(*ownerPubKey)
+		if oerr != nil {
+			fatalf("%v", oerr)
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "WARNING: no --owner-pubkey given, so shares cannot be checked against a known owner. Anyone who learns your guardian key could send you a forged share. Ask the owner for the public key printed by 'kinga owner-key'. This option becomes mandatory in a later release.")
+	}
 	keyHex, err := os.ReadFile(expandHome(*keyFile))
 	if err != nil {
 		fatalf("cannot read %s: %v\n(create one with 'kinga guardian-key')", *keyFile, err)
@@ -136,7 +125,7 @@ func runReceive() {
 
 	var got receivedShare
 	skipped := 0
-	err = client.ReceiveShare(ctx, newShareAcceptor(priv, wantSetID, &got), func(reason error) {
+	err = client.ReceiveShare(ctx, newVerifiedAcceptor(priv, wantSetID, ownerPub, &got), func(reason error) {
 		skipped++
 		fmt.Fprintf(os.Stderr, "Ignored an incoming payment: %v. Still waiting...\n", reason)
 	})
@@ -152,6 +141,9 @@ func runReceive() {
 		kind = "passphrase"
 	}
 	fmt.Printf("\nReceived %s share %d. Write it on paper and store it safely:\n\n  %s\n", kind, got.Share.X, got.Canonical)
+	if got.OwnerPub != nil {
+		fmt.Printf("  signature verified, owner key %x (pinned: %v)\n", got.OwnerPub, ownerPub != nil)
+	}
 	if skipped > 0 {
 		fmt.Fprintf(os.Stderr, "\n(%d other payment(s) were ignored while waiting.)\n", skipped)
 	}

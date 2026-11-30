@@ -10,13 +10,13 @@ It is built for communities in East Africa that have lived through political ins
 
 ## Test Coverage
 
-Kinga has 85 top-level tests across ten packages: 81 unit tests and
+Kinga has 91 top-level tests across ten packages: 87 unit tests and
 4 live tests that run against real LND nodes on Bitcoin regtest rather
 than mocks. The count comes from `go test -list '.*' ./...`.
 
 | Package | Tests | What's covered |
 |---|---|---|
-| `cmd/kinga` | 13 unit | Share canonicalisation (wallet and passphrase shares, garbage and typo rejection), `~` expansion, default LND dir and path config, the `receive` share acceptor (accepts wallet and passphrase shares; rejects payments for another key, non-share data, bad checksums; enforces the expected set ID), `--expect-set-id` parsing |
+| `cmd/kinga` | 19 unit | Share canonicalisation (wallet and passphrase shares, garbage and typo rejection), `~` expansion, default LND dir and path config, the `receive` share acceptor (accepts wallet and passphrase shares; rejects payments for another key, non-share data, bad checksums; enforces the expected set ID), `--expect-set-id` parsing, and the signed-delivery checks (a signed delivery is accepted with or without a pinned owner key; rejected for another owner key, unsigned while a key is pinned, a repeated delivery ID, or a delivery addressed to another guardian) |
 | `internal/bip39` | 12 unit | Known BIP39 vectors (12 and 24 words), round-trips for every supported word count, corrupted-checksum and wrong-word-count rejection, undefined lengths rejected, entropy uniqueness |
 | `internal/shamir` | 9 unit | Correct share count, empty-secret rejection, any 2 of 3 reconstruct, wrong share count rejected, one share reveals nothing, corrupted shares detected, mismatched lengths and duplicate x-coordinates rejected, GF(256) known values |
 | `internal/shareformat` | 9 unit | Encode/decode round-trip, tolerance of formatting, every single-character typo detected, malformed input rejected, passphrase kind kept separate, golden v0.1.1 shares still recover, end-to-end wallet recovery, shares from different wallets rejected |
@@ -66,7 +66,7 @@ Signed shares and the return path (2) change the message format, so the format s
 
 **Design decisions.** The owner signing key is a separate key file (permissions 0600) that the owner backs up on its own, and it is designed so that it can later be backed up as its own Kinga share set. Deriving it from the wallet seed was rejected because the key is needed exactly when the seed has been lost. If the owner loses the signing key, a guardian who personally verifies the owner out of band (a video call, a question only the owner can answer, and the set ID) may release the share through a documented manual release that writes an entry to the log; a signed request stays the preferred path. For guardians, the owner public key option is optional with a loud warning in v0.2 and becomes mandatory one release later.
 
-**Status.** In progress. The signed delivery envelope (`internal/delivery`: an owner Schnorr signature over the share, bound to the guardian it is addressed to) is built and tested. Owner key generation, wiring into `distribute` and `receive`, the manual release and the return path are not started.
+**Status.** In progress. The signed delivery envelope (`internal/delivery`: an owner Schnorr signature over the share, bound to the guardian it is addressed to) is built and tested. `kinga owner-key` creates the signing key, `distribute --owner-key-file` signs each delivery, and `receive --owner-pubkey` pins the owner key: unsigned and wrongly signed shares are rejected when a key is pinned, a loud warning is printed when none is, and a repeated delivery ID is dropped. A live regtest check of signed distribution, the manual release and the return path are not started.
 
 ### 3. A published share-format specification
 

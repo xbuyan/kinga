@@ -12,6 +12,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  split         split a wallet seed (and optionally its passphrase) into 2-of-3 shares")
 	fmt.Fprintln(os.Stderr, "  recover       rebuild the mnemonic (and passphrase) from two shares of each set")
 	fmt.Fprintln(os.Stderr, "  guardian-key  create the key a guardian needs to receive shares")
+	fmt.Fprintln(os.Stderr, "  owner-key     create the key that signs your deliveries to guardians")
 	fmt.Fprintln(os.Stderr, "  distribute    send one share to a guardian as an encrypted Lightning keysend payment")
 	fmt.Fprintln(os.Stderr, "  receive       (guardian) wait for a share to arrive and decrypt it")
 	fmt.Fprintln(os.Stderr, "  verify-log    check the distribution log's hash chain")
@@ -37,6 +38,8 @@ func main() {
 		runRecover()
 	case "guardian-key":
 		runGuardianKey()
+	case "owner-key":
+		runOwnerKey()
 	case "distribute":
 		runDistribute()
 	case "receive":

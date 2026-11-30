@@ -3,12 +3,14 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/xbuyan/kinga/internal/delivery"
 	"github.com/xbuyan/kinga/internal/keysend"
 	kingalog "github.com/xbuyan/kinga/internal/log"
 )
@@ -23,6 +25,7 @@ func runDistribute() {
 	lndHost := fs.String("lnd-host", "localhost:10009", "your LND gRPC host:port")
 	lndDir := fs.String("lnd-dir", defaultLndDir(), "your LND data directory")
 	network := fs.String("network", "regtest", "the bitcoin network LND runs on")
+	ownerKeyFile := fs.String("owner-key-file", "", "your owner signing key from 'kinga owner-key'; signs the delivery so the guardian can verify it came from you")
 	fs.Parse(os.Args[2:])
 
 	if *guardianID == "" || *guardianKey == "" || *node == "" {
@@ -49,7 +52,25 @@ func runDistribute() {
 		kind = "passphrase"
 	}
 
-	enc, err := keysend.EncryptShare(*guardianKey, []byte(canonical))
+	toSend := []byte(canonical)
+	if *ownerKeyFile != "" {
+		ownerPriv, oerr := loadOwnerKey(*ownerKeyFile)
+		if oerr != nil {
+			fatalf("%v", oerr)
+		}
+		guardianPub, gerr := hex.DecodeString(strings.TrimSpace(*guardianKey))
+		if gerr != nil || len(guardianPub) != 33 {
+			fatalf("--guardian-key must be 66 hex characters")
+		}
+		sealed, serr := delivery.Seal(ownerPriv, guardianPub, canonical, uint64(time.Now().Unix()))
+		if serr != nil {
+			fatalf("could not sign the delivery: %v", serr)
+		}
+		toSend = sealed
+	} else {
+		fmt.Fprintln(os.Stderr, "warning: no --owner-key-file given, so this share is sent UNSIGNED and the guardian cannot verify who sent it. Create a key with 'kinga owner-key'.")
+	}
+	enc, err := keysend.EncryptShare(*guardianKey, toSend)
 	if err != nil {
 		fatalf("could not encrypt the share to the guardian key: %v", err)
 	}
