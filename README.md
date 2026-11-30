@@ -83,7 +83,7 @@ Signed shares and the return path (2) change the message format, so the format s
 
 **Outcome.** Reviewers can see that parser bugs and memory handling, the places most likely to hold flaws, are tested continuously, and the audit is scoped on evidence.
 
-**Status.** Not started.
+**Status.** In progress: CI added (gofmt, vet, tests and govulncheck on every push). Fuzzing, signed releases, the memory review and the audit are not started.
 
 ### 7. Upstream contributions
 
