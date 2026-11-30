@@ -30,6 +30,8 @@ than mocks. The count comes from `go test -list '.*' ./...`.
 
 Kinga is at an early but working stage: the cryptographic core and the Lightning delivery path are built and tested on Bitcoin regtest. This section describes the eight workstreams that turn it into a tool ordinary families and communities can use, and what each one achieves. Everything here is **planned** unless marked otherwise, and each workstream states its current status.
 
+Each workstream is tracked as a GitHub issue in the [v0.2 roadmap milestone](https://github.com/xbuyan/kinga/milestone/1).
+
 ### Current stage and how each gap is addressed
 
 | Today (v0.1.6) | Planned solution | Workstream |
