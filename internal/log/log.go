@@ -19,6 +19,8 @@ type Record struct {
 	Timestamp  time.Time `json:"timestamp"`
 	PrevHash   string    `json:"prev_hash"`
 	Hash       string    `json:"hash"`
+	Event      string    `json:"event,omitempty"`
+	Note       string    `json:"note,omitempty"`
 }
 
 func computeHash(guardianID, shareHash string, timestamp time.Time, prevHash string) string {
@@ -27,6 +29,23 @@ func computeHash(guardianID, shareHash string, timestamp time.Time, prevHash str
 	h.Write([]byte(guardianID))
 	h.Write([]byte(shareHash))
 	h.Write([]byte(timestamp.Format(time.RFC3339Nano)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// recordHash is a record's chain hash. A record with no event and no
+// note hashes exactly as before, so logs written by earlier versions
+// still verify. A record with either is hashed with both, length-prefixed,
+// so editing or stripping them breaks the chain.
+func recordHash(guardianID, shareHash string, timestamp time.Time, prevHash, event, note string) string {
+	if event == "" && note == "" {
+		return computeHash(guardianID, shareHash, timestamp, prevHash)
+	}
+	h := sha256.New()
+	h.Write([]byte(prevHash))
+	h.Write([]byte(guardianID))
+	h.Write([]byte(shareHash))
+	h.Write([]byte(timestamp.Format(time.RFC3339Nano)))
+	fmt.Fprintf(h, "\x00%d:%s\x00%d:%s", len(event), event, len(note), note)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -67,12 +86,12 @@ func Open(path string) (*Log, error) {
 	return l, nil
 }
 
-// Append writes a new record for a share distribution event, chaining
+// AppendEvent writes a new record for a share distribution event, chaining
 // it to the cached last hash (updated on every call, so concurrent
 // or repeated Appends always chain correctly without re-reading the
 // file). Safe for concurrent use — guarded by an internal mutex, since
 // the cache must never be read and written interleaved by two callers.
-func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, error) {
+func (l *Log) AppendEvent(guardianID, event, note string, encryptedShareBytes []byte) (*Record, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -81,7 +100,7 @@ func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, er
 	shareHashBytes := sha256.Sum256(encryptedShareBytes)
 	shareHash := hex.EncodeToString(shareHashBytes[:])
 	timestamp := time.Now().UTC()
-	hash := computeHash(guardianID, shareHash, timestamp, prevHash)
+	hash := recordHash(guardianID, shareHash, timestamp, prevHash, event, note)
 
 	rec := &Record{
 		GuardianID: guardianID,
@@ -89,6 +108,8 @@ func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, er
 		Timestamp:  timestamp,
 		PrevHash:   prevHash,
 		Hash:       hash,
+		Event:      event,
+		Note:       note,
 	}
 
 	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_WRONLY, 0600)
@@ -112,6 +133,11 @@ func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, er
 	l.lastHash = hash
 
 	return rec, nil
+}
+
+// Append records a plain share distribution (no event, no note).
+func (l *Log) Append(guardianID string, encryptedShareBytes []byte) (*Record, error) {
+	return l.AppendEvent(guardianID, "", "", encryptedShareBytes)
 }
 
 func (l *Log) readAll() ([]Record, error) {
@@ -158,7 +184,7 @@ func (l *Log) Verify() error {
 		if rec.PrevHash != expectedPrev {
 			return fmt.Errorf("log: chain broken at record %d (guardian=%s): prev_hash mismatch — expected %s, got %s", i, rec.GuardianID, expectedPrev, rec.PrevHash)
 		}
-		recomputed := computeHash(rec.GuardianID, rec.ShareHash, rec.Timestamp, rec.PrevHash)
+		recomputed := recordHash(rec.GuardianID, rec.ShareHash, rec.Timestamp, rec.PrevHash, rec.Event, rec.Note)
 		if recomputed != rec.Hash {
 			return fmt.Errorf("log: chain broken at record %d (guardian=%s): hash does not match record content — record was tampered with", i, rec.GuardianID)
 		}
