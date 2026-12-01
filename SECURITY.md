@@ -41,6 +41,20 @@ breakdown.
 - **No key-rotation or guardian-replacement flow** if a guardian needs to
   be swapped out after shares have already been distributed.
 
+## Known vulnerability findings, not reachable from Kinga
+
+On 30 Nov 2026, `govulncheck` (Go 1.26.11) reported that Kinga's code is affected by 0 vulnerabilities. It also listed 15 findings that Kinga does not call: 6 in packages it imports and 9 in modules it requires. They are listed here so they are visible rather than silently accepted. CI keeps scanning on every push.
+
+- `github.com/moby/sys/user` v0.4.0 (GO-2026-6686), fixed in v0.4.1.
+- `google.golang.org/grpc` v1.83.1 (GO-2026-6443), fixed in v1.83.2.
+- `github.com/jackc/pgx/v5` v5.7.6 (GO-2026-5004, -4772, -4771), fixed in v5.9.0 or v5.9.2; `pgx/v4` v4.18.3 (GO-2026-5004) and `pgproto3/v2` v2.3.3 (GO-2026-4518) have no fix.
+- `golang.org/x/net` v0.60.0 (GO-2026-6866, -6860), fixed in v0.62.0.
+- `golang.org/x/crypto` v0.57.0 (GO-2026-5932), fixed only in a pre-release version.
+- `github.com/docker/docker` v28.4.0 (GO-2026-5746, -5668, -5617, -4887, -4883): no fix available.
+- `github.com/docker/cli` v28.1.1 (GO-2026-4610), fixed in v29.2.0.
+
+"Not reachable" is govulncheck's own call-graph result, not a guarantee. Fixes are taken as they become available, and any finding that becomes reachable blocks a release.
+
 ## Path to mainnet
 
 Kinga's own architecture already gates mainnet use behind two conditions,
