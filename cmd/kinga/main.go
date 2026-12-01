@@ -15,6 +15,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  owner-key     create the key that signs your deliveries to guardians")
 	fmt.Fprintln(os.Stderr, "  distribute    send one share to a guardian as an encrypted Lightning keysend payment")
 	fmt.Fprintln(os.Stderr, "  receive       (guardian) wait for a share to arrive and decrypt it")
+	fmt.Fprintln(os.Stderr, "  release       (guardian) after verifying the owner, send your share back to them")
 	fmt.Fprintln(os.Stderr, "  verify-log    check the distribution log's hash chain")
 }
 
@@ -44,6 +45,8 @@ func main() {
 		runDistribute()
 	case "receive":
 		runReceive()
+	case "release":
+		runRelease()
 	case "verify-log":
 		runVerifyLog()
 	default:

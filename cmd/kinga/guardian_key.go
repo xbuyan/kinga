@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 )
 
 // runGuardianKey creates the encryption keypair a guardian needs to
@@ -42,4 +43,8 @@ func runGuardianKey() {
 	fmt.Println()
 	fmt.Println("Give the owner this PUBLIC key (it is safe to share):")
 	fmt.Printf("  %s\n", hex.EncodeToString(priv.PubKey().SerializeCompressed()))
+	fmt.Println()
+	fmt.Println("Your signing key (x-only). If you ever release a share back to the owner,")
+	fmt.Println("the owner pins this with 'kinga receive --owner-pubkey' to accept it:")
+	fmt.Printf("  %x\n", schnorr.SerializePubKey(priv.PubKey()))
 }
