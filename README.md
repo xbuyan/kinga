@@ -6,7 +6,7 @@
 
 It is built for communities in East Africa that have lived through political instability and forced displacement, where a single phone or a single written seed phrase is a single point of failure.
 
-**Status:** early but working. The cryptographic core, Lightning delivery and fully local recovery are built and tested on Bitcoin regtest (v0.1.6). Kinga has not had an independent audit and is not ready for mainnet funds. The [Roadmap](#roadmap-work-in-progress) describes what is being built next, and the [Test Coverage](#test-coverage) table shows what is verified today. Security documents: [SECURITY.md](./SECURITY.md) and [THREAT_MODEL.md](./THREAT_MODEL.md).
+**Status:** early but working. The cryptographic core, Lightning delivery, signed deliveries, a manual return path and fully local recovery are built and tested on Bitcoin regtest (v0.2.0). Kinga has not had an independent audit and is not ready for mainnet funds. The [Roadmap](#roadmap-work-in-progress) describes what is being built next, and the [Test Coverage](#test-coverage) table shows what is verified today. Security documents: [SECURITY.md](./SECURITY.md) and [THREAT_MODEL.md](./THREAT_MODEL.md).
 
 ## Test Coverage
 
@@ -36,12 +36,12 @@ Each workstream is tracked as a GitHub issue in the [v0.2 roadmap milestone](htt
 
 ### Current stage and how each gap is addressed
 
-| Today (v0.1.6) | Planned solution | Workstream |
+| Today (v0.2.0) | Planned solution | Workstream |
 |---|---|---|
 | Command-line interface | A web front end, then Android, with guided split, distribute and recovery flows designed for non-technical users | 4 |
 | Guardians need their own Lightning node | Node-free delivery over encrypted Nostr messages, QR codes and printable paper shares | 1 |
-| Received shares are not tied to a sender | Owner-signed shares that guardians verify against a pinned owner key | 2 |
-| A guardian's share is returned by hand | An encrypted return path over the same transport | 2 |
+| Shares are signed by the owner, but a guardian must choose to pin the owner key | Make the pin mandatory one release later | 2 |
+| A guardian can return a share with `kinga release`, but only after checking the owner by hand | A signed request that asks a guardian to release, and the owner key backed up as its own share set | 2 |
 | Share format is defined only in code | A published specification with test vectors and a SLIP-39 comparison | 3 |
 | Recovery is not checked against a real wallet | Recovery tested in real wallets, with an address check before funds move | 5 |
 | No fuzzing, CI or audit yet | Fuzz tests, CI with vulnerability scanning, signed releases, an independent audit | 6 |
@@ -136,34 +136,46 @@ Note: `go build ./...` alone checks that everything compiles but does **not** pr
 
 ### Run
 
-Kinga's CLI has three subcommands today. Sending a share to a guardian over Lightning keysend (`distribute`) exists as a library and is being wired into the CLI.
+Kinga's commands, grouped by who runs them. All of them read secrets from files or hidden prompts, never from the command line.
+
+| Command | Run by | What it does |
+|---|---|---|
+| `generate`, `split`, `recover` | owner | Create a wallet, split it into three shares (any two recover it), rebuild it from two shares. `--passphrase` covers a BIP39 passphrase as its own share set |
+| `owner-key` | owner | Create the owner's signing key, used to sign every delivery |
+| `guardian-key` | guardian (and the owner, for a fresh return key) | Create a key that shares are encrypted to; prints the public key and the signing key |
+| `distribute` | owner | Send one share to a guardian over Lightning keysend, signed with the owner key (`--owner-key-file`) |
+| `receive` | guardian, or the owner for a returned share | Wait for a share and check its signature; `--owner-pubkey` pins the sender's key and is strongly advised |
+| `release` | guardian | After verifying the owner out of band, send your share back to a fresh owner key; refuses without `--verified-by` |
+| `verify-log` | anyone | Check the hash chain of a distribution or release log |
 
 ```bash
-# Create a brand-new wallet: 12 words by default, or --words 24 (prints the mnemonic, writes an entropy file)
-./kinga generate
-
-# Split it into 3 shares (any 2 recover it)
+# Local: create or bring a wallet, split it, recover it
+./kinga generate                 # or: ./kinga split --stdin  for a wallet you already have
 ./kinga split
-
-# Or split a wallet you already have; the mnemonic is read hidden from the terminal
-./kinga split --stdin
-
-# Rebuild the mnemonic from any 2 shares
 ./kinga recover
+
+# Delivery to a guardian (regtest setup: docs/regtest-setup.md)
+./kinga owner-key                # once, on the owner's machine
+./kinga guardian-key             # on the guardian's machine; send the owner the public key it prints
+./kinga distribute --guardian-id guardian-a --guardian-key <66 hex> --node <guardian node pubkey> --owner-key-file ./kinga-owner.key
+./kinga receive --key-file ./kinga-guardian.key --owner-pubkey <64 hex x-only owner key>
+
+# Return of a share by hand, after the guardian has verified the owner
+./kinga release --guardian-id guardian-a --owner-key <66 hex fresh key> --node <owner node pubkey> --verified-by "how you confirmed it is the owner"
 ```
 
-Each share is a single line such as `kinga1-0a1b-2c3d-...` that carries its own checksum and set ID, so a mistyped character is caught immediately and no separate fingerprint has to be kept.
+Each share is a single line such as `kinga1-0a1b-2c3d-...` that carries its own checksum and set ID, so a mistyped character is caught immediately and no separate fingerprint has to be kept. Run any command with `-h` for its flags.
 
-Limitations: a BIP39 passphrase (the "25th word") is not covered by the shares.
+Limitations: guardians need their own Lightning node (workstream 1), the sender pin on `receive` is optional and warns when absent, and everything is tested on regtest only.
 
 ### Test
 
 ```bash
-# Unit tests only (no external dependencies required)
-go test ./internal/bip39/... ./internal/shamir/... ./internal/recovery/... ./internal/log/... -v
+# Everything. The live tests skip themselves when no LND regtest nodes are running
+go test ./...
 
-# Full suite including live tests against a running LND regtest setup
-go test ./... -v
+# With the regtest nodes up and synced, run the live tests one package at a time
+go test -p 1 -count=1 ./... -v
 ```
 
 Live tests (in `internal/keysend` and `internal/integration`) skip automatically if the expected LND environment isn't present, so `go test ./...` is safe to run without any setup — it just won't exercise the live payment paths.

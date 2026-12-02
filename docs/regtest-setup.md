@@ -71,6 +71,7 @@ Ensure `$(go env GOPATH)/bin` is on your `PATH`.
 [Application Options]
 debuglevel=info
 maxpendingchannels=10
+accept-keysend=true   # lets this node receive a share the guardian releases back
 
 [Bitcoin]
 bitcoin.regtest=1
@@ -167,6 +168,12 @@ go test ./internal/integration/... -v
   transiently; wait a few seconds or mine one more block.
 - **`FAILURE_REASON_INCORRECT_PAYMENT_DETAILS`** — the receiving node
   is missing `accept-keysend=true` in the correct config section.
+- **`No wallet is loaded` when mining after a restart** — `bitcoind` does not
+  reload wallets on its own: `bitcoin-cli -regtest loadwallet <name>`, then
+  mine one block so both LND nodes sync.
+- **`FAILURE_REASON_INSUFFICIENT_BALANCE` on a funded channel** — the nodes
+  are not synced yet, so the channel is inactive; mine one block and check
+  `listchannels` shows `"active": true`.
 - **`node backend does not support taproot`** — your `bitcoind` build
   is not a real stable release; reinstall per step 1.
   

@@ -11,10 +11,10 @@ mainnet use.**
 
 ## What has been verified
 
-- The Go test suite (`go test ./...`) passes at v0.1.5 across all packages, including live tests against real LND nodes on Bitcoin regtest. Those live tests skip themselves when the regtest nodes are not running, and since v0.1.5 they take a shared file lock so packages cannot interfere with each other.
+- The Go test suite (`go test ./...`) passes at v0.2.0 across all packages, including live tests against real LND nodes on Bitcoin regtest. Those live tests skip themselves when the regtest nodes are not running, and since v0.1.5 they take a shared file lock so packages cannot interfere with each other.
 - The command-line flow was run by hand on regtest (29 Nov 2026): guardian-key, split, split --passphrase, distribute of wallet and passphrase shares over real keysend payments, receive with a guardian key file, verify-log (hash chain intact) and recover --passphrase (recovered the test mnemonic and passphrase).
-- Signed distribution was run live on two real LND nodes on regtest (30 Nov 2026): a delivery signed by the pinned owner key was accepted, a delivery signed by another key and an unsigned delivery were both ignored by a pinned guardian, and an unpinned guardian printed a warning and accepted the signed delivery. This code is on main and not yet in a tagged release.
-- The manual release (`kinga release`) was run live on two real LND nodes on regtest (1 Dec 2026): a release with the guardian's signing key pinned by the owner was accepted, a release with another key pinned was ignored while `receive` kept waiting, an empty `--verified-by` was refused, answering no at the confirmation sent nothing, and the release log's hash chain verified. This code is on main and not yet in a tagged release.
+- Signed distribution was run live on two real LND nodes on regtest (30 Nov 2026): a delivery signed by the pinned owner key was accepted, a delivery signed by another key and an unsigned delivery were both ignored by a pinned guardian, and an unpinned guardian printed a warning and accepted the signed delivery. This code is in v0.2.0.
+- The manual release (`kinga release`) was run live on two real LND nodes on regtest (1 Dec 2026): a release with the guardian's signing key pinned by the owner was accepted, a release with another key pinned was ignored while `receive` kept waiting, an empty `--verified-by` was refused, answering no at the confirmation sent nothing, and the release log's hash chain verified. This code is in v0.2.0.
 - 1 full end-to-end pipeline test: generate entropy → split into 3 shares →
   distribute 2 via real keysend payments to a second, independently-run node
   → log both distributions as hash-chained, tamper-evident records → recover
@@ -35,7 +35,7 @@ breakdown.
   been on regtest, which is fully controlled and does not expose real
   network conditions — routing failures, peer availability, timing
   variance under load.
-- **The threat model is a self-assessment, not an external review.** [THREAT_MODEL.md](./THREAT_MODEL.md) covers each component and lists the open risks; the main ones are guardian device compromise (vs. simple loss, which the 2-of-3 threshold already tolerates), sender authentication that is optional rather than mandatory (owner-signed deliveries exist on main and are not yet in a tagged release), Sybil/eclipse attacks against keysend routing, and operational security for the distributing node, which will hold real value once deployed.
+- **The threat model is a self-assessment, not an external review.** [THREAT_MODEL.md](./THREAT_MODEL.md) covers each component and lists the open risks; the main ones are guardian device compromise (vs. simple loss, which the 2-of-3 threshold already tolerates), sender authentication that is optional rather than mandatory (owner-signed deliveries and a manual release are in v0.2.0, and the owner-key pin on `receive` is optional), Sybil/eclipse attacks against keysend routing, and operational security for the distributing node, which will hold real value once deployed.
 - **No secret-hygiene hardening.** Sensitive byte slices (entropy, share
   values, decryption keys) are not currently zeroed from memory after use,
   and no protection against swap-to-disk or core-dump exposure is in place.

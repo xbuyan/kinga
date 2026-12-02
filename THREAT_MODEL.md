@@ -1,6 +1,6 @@
 # Kinga Threat Model
 
-*Status: MVP-stage self-assessment, not a substitute for external audit. See [SECURITY.md](./SECURITY.md) for overall project status. Last reviewed against the code on main after v0.1.6 (30 Nov 2026).*
+*Status: MVP-stage self-assessment, not a substitute for external audit. See [SECURITY.md](./SECURITY.md) for overall project status. Last reviewed against the code at v0.2.0 (2 Dec 2026).*
 
 ## 1. What Kinga protects
 
