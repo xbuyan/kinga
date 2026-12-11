@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xbuyan/kinga/internal/passphrase"
 	"github.com/xbuyan/kinga/internal/shamir"
 	"github.com/xbuyan/kinga/internal/shareformat"
 )
@@ -145,5 +146,26 @@ func TestDecode_CorruptedAndWrongPrefix(t *testing.T) {
 	}
 	if _, _, err := shareformat.Decode(penc[0]); !errors.Is(err, shareformat.ErrWrongPrefix) {
 		t.Errorf("wrong prefix: err = %v, want ErrWrongPrefix", err)
+	}
+}
+
+func TestRecoverPassphrase_CorruptShare(t *testing.T) {
+	_, enc, err := SplitPassphrase("test phrase only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := shareformat.DecodePassphrase(enc[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := shareformat.DecodePassphrase(enc[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.YVal = append([]byte(nil), b.YVal...)
+	b.YVal[0] ^= 0xFF
+	_, err = RecoverPassphrase([]shamir.Share{a, b})
+	if !errors.Is(err, passphrase.ErrCorrupt) {
+		t.Fatalf("err = %v, want passphrase.ErrCorrupt", err)
 	}
 }
