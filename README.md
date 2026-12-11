@@ -99,7 +99,7 @@ Signed shares and the return path (2) change the message format, so the format s
 
 **Outcome.** Reviewers can see that parser bugs and memory handling, the places most likely to hold flaws, are tested continuously, and the audit is scoped on evidence.
 
-**Status.** In progress. CI runs gofmt, vet, the tests and `govulncheck` on every push. The first `govulncheck` run found 17 reachable vulnerabilities in the Go standard library and three dependencies; all were fixed by moving to Go 1.26.11 and updating `x/net`, `grpc`, `runc` and `klauspost/compress`, and the scan now reports none reachable from Kinga code. Fuzzing, signed releases, the memory review and the audit are not started.
+**Status.** In progress. CI runs gofmt, vet, the tests and `govulncheck` on every push. The first `govulncheck` run found 17 reachable vulnerabilities in the Go standard library and three dependencies; all were fixed by moving to Go 1.26.11 and updating `x/net`, `grpc`, `runc` and `klauspost/compress`. One finding remains: GO-2026-7067 (Moby, Swarm overlay networking), which has no fix on the `github.com/docker/docker` module path. Kinga runs no Docker daemon and imports only Docker API type definitions, through `lnd` > `sqldb` > `golang-migrate` > `dktest`. Upgrading to LND v0.21.8-beta was tried and did not remove that import. CI exempts this one ID, so any other reachable finding still fails the build; the exemption is removed once an LND release no longer pulls in `dktest`, or a fixed module is available. Fuzzing, signed releases, the memory review and the audit are not started.
 
 ### 7. Upstream contributions
 

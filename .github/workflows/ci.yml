@@ -29,4 +29,10 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - name: govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck -format json ./... > vuln.json
+          # GO-2026-7067 is exempt, see README section 6 (Status)
+          jq -rs '[.[] | select(.finding.trace[0].function != null) | .finding.osv] | unique | .[]' vuln.json > reachable.txt
+          echo "reachable findings:"; cat reachable.txt
+          if grep -qvx "GO-2026-7067" reachable.txt; then echo "new reachable finding"; exit 1; fi
