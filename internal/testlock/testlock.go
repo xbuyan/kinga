@@ -6,7 +6,6 @@ package testlock
 import (
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 )
 
@@ -18,12 +17,12 @@ func Lock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("testlock: open %s: %v", path, err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(f); err != nil {
 		f.Close()
-		t.Fatalf("testlock: flock: %v", err)
+		t.Fatalf("testlock: lock: %v", err)
 	}
 	t.Cleanup(func() {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		unlockFile(f)
 		f.Close()
 	})
 }

@@ -102,10 +102,10 @@ func TestCanonicalShare_RejectsGarbageAndTypos(t *testing.T) {
 }
 
 func TestExpandHome(t *testing.T) {
-	t.Setenv("HOME", "/home/tester")
+	setFakeHome(t, "/home/tester")
 	cases := map[string]string{
-		"~/.lnd-guardian": "/home/tester/.lnd-guardian",
-		"~":               "/home/tester",
+		"~/.lnd-guardian": filepath.FromSlash("/home/tester/.lnd-guardian"),
+		"~":               filepath.FromSlash("/home/tester"),
 		"/abs/path":       "/abs/path",
 		"relative/dir":    "relative/dir",
 		"~other/x":        "~other/x",
@@ -118,8 +118,8 @@ func TestExpandHome(t *testing.T) {
 }
 
 func TestDefaultLndDir(t *testing.T) {
-	t.Setenv("HOME", "/home/tester")
-	if got, want := defaultLndDir(), "/home/tester/.lnd"; got != want {
+	setFakeHome(t, "/home/tester")
+	if got, want := defaultLndDir(), filepath.FromSlash("/home/tester/.lnd"); got != want {
 		t.Errorf("defaultLndDir() = %q, want %q", got, want)
 	}
 }
@@ -135,4 +135,11 @@ func TestLndConfig_Paths(t *testing.T) {
 	if want := filepath.Join("/data/lnd", "data", "chain", "bitcoin", "regtest", "admin.macaroon"); cfg.MacaroonPath != want {
 		t.Errorf("MacaroonPath = %q, want %q", cfg.MacaroonPath, want)
 	}
+}
+
+// setFakeHome points os.UserHomeDir at dir on every OS (HOME on Unix, USERPROFILE on Windows).
+func setFakeHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 }
