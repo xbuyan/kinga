@@ -11,10 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/xbuyan/kinga/internal/bip39"
-	"github.com/xbuyan/kinga/internal/passphrase"
-	"github.com/xbuyan/kinga/internal/recovery"
-	"github.com/xbuyan/kinga/internal/shamir"
-	"github.com/xbuyan/kinga/internal/shareformat"
+	"github.com/xbuyan/kinga/internal/flow"
 )
 
 // stdinReader is shared so piped input (mnemonic on line 1, passphrase
@@ -43,11 +40,11 @@ func runSplit() {
 		if rerr != nil {
 			fatalf("no mnemonic received: %v", rerr)
 		}
-		entropy, err = entropyFromMnemonic(raw)
+		entropy, err = flow.EntropyFromMnemonic(raw)
 		usedMnemonic = true
 	case strings.TrimSpace(*fromMnemonic) != "":
 		fmt.Fprintln(os.Stderr, "warning: --from-mnemonic leaves your seed in your shell history; prefer --stdin")
-		entropy, err = entropyFromMnemonic(*fromMnemonic)
+		entropy, err = flow.EntropyFromMnemonic(*fromMnemonic)
 		usedMnemonic = true
 	default:
 		entropy, err = readEntropyFile(*entropyFile)
@@ -64,17 +61,9 @@ func runSplit() {
 		}
 	}
 
-	shares, err := shamir.Split(entropy)
+	setID, encoded, err := flow.SplitWallet(entropy)
 	if err != nil {
-		fatalf("failed to split entropy: %v", err)
-	}
-	setID := recovery.SetID(entropy)
-	encoded := make([]string, len(shares))
-	for i, s := range shares {
-		encoded[i], err = shareformat.Encode(s, setID)
-		if err != nil {
-			fatalf("failed to encode share %d: %v", i+1, err)
-		}
+		fatalf("%v", err)
 	}
 
 	printSet("Kinga: Secret Split (2-of-3)", setID, []string{
@@ -86,24 +75,9 @@ func runSplit() {
 	fmt.Println("Copy each share exactly as shown; the dashes are optional when typing it back.")
 
 	if *withPassphrase {
-		packed, perr := passphrase.Pack(pass)
-		if perr != nil {
-			fatalf("cannot protect the passphrase: %v", perr)
-		}
-		pShares, perr := shamir.Split(packed)
-		if perr != nil {
-			fatalf("failed to split the passphrase: %v", perr)
-		}
-		pSetID, perr := passphrase.NewSetID()
+		pSetID, pEncoded, perr := flow.SplitPassphrase(pass)
 		if perr != nil {
 			fatalf("%v", perr)
-		}
-		pEncoded := make([]string, len(pShares))
-		for i, s := range pShares {
-			pEncoded[i], perr = shareformat.EncodePassphrase(s, pSetID)
-			if perr != nil {
-				fatalf("failed to encode passphrase share %d: %v", i+1, perr)
-			}
 		}
 
 		fmt.Println()
@@ -175,18 +149,6 @@ func readPassphrase() (string, error) {
 		}
 	}
 	return first, nil
-}
-
-func entropyFromMnemonic(raw string) ([]byte, error) {
-	words := strings.Fields(raw)
-	if _, err := bip39.EntropyBytesForWords(len(words)); err != nil {
-		return nil, fmt.Errorf("a mnemonic must have 12, 15, 18, 21 or 24 words; got %d", len(words))
-	}
-	entropy, err := bip39.FromMnemonic(strings.Join(words, " "))
-	if err != nil {
-		return nil, fmt.Errorf("the mnemonic is invalid: %w\n(check for typos: every word must be spelled exactly as in the BIP39 wordlist, and the checksum must match)", err)
-	}
-	return entropy, nil
 }
 
 func readEntropyFile(path string) ([]byte, error) {

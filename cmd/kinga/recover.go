@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/xbuyan/kinga/internal/flow"
 	"github.com/xbuyan/kinga/internal/passphrase"
 	"github.com/xbuyan/kinga/internal/recovery"
 	"github.com/xbuyan/kinga/internal/shamir"
@@ -28,13 +28,13 @@ func runRecover() {
 	reader := bufio.NewReader(os.Stdin)
 
 	shares, setID := readShareSet(reader, "share", shareformat.Prefix, shareformat.Decode)
-	result, err := recovery.RecoverWithSetID(shares, setID)
+	mnemonic, err := flow.RecoverWallet(shares, setID)
 	if err != nil {
 		printRecoveryError(err)
 		os.Exit(1)
 	}
 	fmt.Println("\nRecovery successful. Mnemonic:")
-	fmt.Println(result.Mnemonic)
+	fmt.Println(mnemonic)
 
 	if !*withPassphrase {
 		return
@@ -42,7 +42,7 @@ func runRecover() {
 
 	fmt.Println("\nNow enter two shares of the passphrase set.")
 	pShares, _ := readShareSet(reader, "passphrase share", shareformat.PassphrasePrefix, shareformat.DecodePassphrase)
-	pass, err := passphrase.Recover(pShares)
+	pass, err := flow.RecoverPassphrase(pShares)
 	if err != nil {
 		if errors.Is(err, passphrase.ErrCorrupt) {
 			fatalf("the passphrase shares do not fit together: one is mistyped, corrupted, or from a different set. Do not trust this result; try again with the original shares.")
@@ -57,22 +57,12 @@ func runRecover() {
 // readShareSet prompts for two shares of one kind and checks that they
 // belong together.
 func readShareSet(r *bufio.Reader, noun, expectedPrefix string, decode decodeFunc) ([]shamir.Share, []byte) {
-	shares := make([]shamir.Share, 0, 2)
-	var setID []byte
-
-	for i := 1; i <= 2; i++ {
-		s, id := promptShare(r, noun, i, expectedPrefix, decode)
-		if i == 1 {
-			setID = id
-		} else if !bytes.Equal(id, setID) {
-			fatalf("these two shares come from different sets (set IDs %x and %x); recovery needs two shares from the same split", setID, id)
-		}
-		shares = append(shares, s)
+	a, aID := promptShare(r, noun, 1, expectedPrefix, decode)
+	b, bID := promptShare(r, noun, 2, expectedPrefix, decode)
+	if err := flow.CheckPair(a, aID, b, bID); err != nil {
+		fatalf("%v", err)
 	}
-	if shares[0].X == shares[1].X {
-		fatalf("both entries are share number %d; recovery needs two different shares", shares[0].X)
-	}
-	return shares, setID
+	return []shamir.Share{a, b}, aID
 }
 
 func promptShare(r *bufio.Reader, noun string, n int, expectedPrefix string, decode decodeFunc) (shamir.Share, []byte) {
