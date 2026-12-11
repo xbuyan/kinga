@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -146,9 +147,14 @@ func (l *Log) readAll() ([]Record, error) {
 		return nil, fmt.Errorf("log: failed to open %s for reading: %w", l.path, err)
 	}
 	defer f.Close()
+	return parseRecords(f, l.path)
+}
 
+// parseRecords reads JSONL chain records from r. name is used in error
+// messages only, so it works for files and in-memory input alike.
+func parseRecords(r io.Reader, name string) ([]Record, error) {
 	var records []Record
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {
@@ -161,7 +167,7 @@ func (l *Log) readAll() ([]Record, error) {
 		records = append(records, rec)
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("log: error reading %s: %w", l.path, err)
+		return nil, fmt.Errorf("log: error reading %s: %w", name, err)
 	}
 	return records, nil
 }
@@ -178,7 +184,23 @@ func (l *Log) Verify() error {
 	if err != nil {
 		return err
 	}
+	return verifyChain(records)
+}
 
+// VerifyReader checks a chain read from r (JSONL, as Verify reads from
+// disk) with exactly the same rules as Verify. An empty input has no
+// records to fail, so it verifies; callers should report "no records".
+func VerifyReader(r io.Reader) error {
+	records, err := parseRecords(r, "input")
+	if err != nil {
+		return err
+	}
+	return verifyChain(records)
+}
+
+// verifyChain walks records in order, checking every PrevHash link and
+// recomputing every record hash.
+func verifyChain(records []Record) error {
 	expectedPrev := genesisHash
 	for i, rec := range records {
 		if rec.PrevHash != expectedPrev {
