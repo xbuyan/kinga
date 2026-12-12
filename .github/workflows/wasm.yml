@@ -20,7 +20,7 @@ jobs:
       - name: build wasm
         run: |
           mkdir dist
-          GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/kinga.wasm ./cmd/wasm
+          GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags=-buildid= -o dist/kinga.wasm ./cmd/wasm
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/
           go version > dist/GO_VERSION.txt
           cd dist && sha256sum kinga.wasm wasm_exec.js > SHA256SUMS
@@ -30,7 +30,6 @@ jobs:
             echo '### kinga.wasm build'
             echo '```'
             cat dist/SHA256SUMS dist/GO_VERSION.txt
-            go version -m dist/kinga.wasm || echo 'build info not readable'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
