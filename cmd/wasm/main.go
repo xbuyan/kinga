@@ -26,7 +26,7 @@ func split(r webapi.SplitResult) any {
 	for i, s := range r.Shares {
 		shares[i] = s
 	}
-	return map[string]any{"shares": shares, "error": r.Error}
+	return map[string]any{"setID": r.SetID, "shares": shares, "error": r.Error}
 }
 
 // fn wraps f so a panic becomes an error object instead of ending the
