@@ -179,3 +179,16 @@ go test -p 1 -count=1 ./... -v
 ```
 
 Live tests (in `internal/keysend` and `internal/integration`) skip automatically if the expected LND environment isn't present, so `go test ./...` is safe to run without any setup — it just won't exercise the live payment paths.
+
+## Browser demo (experimental)
+
+A static page runs Kinga's split and recover code in your browser as WebAssembly (`cmd/wasm`, built by `scripts/build-web.ps1`). It covers wallet split and recover only. **Use a test phrase, never a real seed.** Kinga has not been audited, and the limits below are the reason a browser page is not a place for real funds.
+
+| Limit of the demo | Planned fix |
+|---|---|
+| The server hosting the page could swap the wasm for a malicious build | Publish the SHA-256 of `kinga.wasm` beside the page. The build is reproducible (CI and a Windows laptop produce the same hash), so anyone can rebuild and compare |
+| Browser extensions and page memory can read what you type | Use the command-line tool on an offline machine for real funds; guided Android flows are planned (workstream 4) |
+| No live distribute or receive: Lightning delivery needs a node | Node-free delivery over Nostr, QR codes and paper shares (workstream 1) |
+| Removing the end of a log is not detected | Verify the log against a saved head hash kept by the owner |
+| The wasm is about 4.2 MB | Serve it compressed and evaluate a smaller build |
+| The build reproduces only with the pinned Go version (1.26.12, from `go.mod`) | Publish the toolchain version with the hash, and have CI compare the hash on every release |
