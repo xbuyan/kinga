@@ -2,12 +2,12 @@
 # Run from the repository root in PowerShell.
 $ErrorActionPreference = "Stop"
 $out = Join-Path $PWD "web"
-$env:GOOS = "js"; $env:GOARCH = "wasm"
+$env:GOOS = "js"; $env:GOARCH = "wasm"; $env:CGO_ENABLED = "0"
 try {
-    go build -trimpath -o "$out\kinga.wasm" ./cmd/wasm
+    go build -trimpath -buildvcs=false -o "$out\kinga.wasm" ./cmd/wasm
     if ($LASTEXITCODE -ne 0) { throw "go build failed" }
 } finally {
-    Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+    Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
 }
 Copy-Item "$(go env GOROOT)\lib\wasm\wasm_exec.js" "$out\wasm_exec.js" -Force
 $hash = (Get-FileHash "$out\kinga.wasm" -Algorithm SHA256).Hash.ToLower()
