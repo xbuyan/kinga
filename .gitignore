@@ -17,3 +17,5 @@ Thumbs.db
 /kinga
 kinga-entropy.bin
 cmd/kinga/kinga
+web/kinga.wasm
+web/wasm_exec.js

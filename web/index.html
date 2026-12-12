@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinga browser demo</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}
+.banner{background:#fff3cd;border:2px solid #c69500;padding:.75rem;font-weight:600}
+textarea{width:100%;box-sizing:border-box;font-family:monospace;margin:.25rem 0}
+pre{white-space:pre-wrap;background:#f4f4f4;padding:.5rem;min-height:1.5rem}
+.err{color:#b00020}
+</style>
+</head>
+<body>
+<p class="banner">DEMO: use the public test phrase only. Never paste a real wallet phrase, share or passphrase into this page.</p>
+<h1>Kinga in the browser</h1>
+<p id="status">Loading...</p>
+<h2>Split a wallet phrase</h2>
+<textarea id="phrase" rows="2">abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about</textarea>
+<button id="split" disabled>Split into 3 shares</button>
+<pre id="splitOut"></pre>
+<h2>Recover from two shares</h2>
+<textarea id="shareA" rows="2" placeholder="Share 1"></textarea>
+<textarea id="shareB" rows="2" placeholder="Share 2"></textarea>
+<button id="recover" disabled>Recover phrase</button>
+<pre id="recoverOut"></pre>
+<script src="wasm_exec.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+function show(el, text, isErr) { el.textContent = text; el.className = isErr ? "err" : ""; }
+const go = new Go();
+WebAssembly.instantiateStreaming(fetch("kinga.wasm"), go.importObject).then((r) => {
+  go.run(r.instance);
+  $("status").textContent = "Ready. Everything runs locally in this page.";
+  $("split").disabled = $("recover").disabled = false;
+  $("split").onclick = () => {
+    const s = kinga.splitWallet($("phrase").value);
+    s.error ? show($("splitOut"), s.error, true) : show($("splitOut"), s.shares.join("\n"));
+  };
+  $("recover").onclick = () => {
+    const r = kinga.recoverWallet($("shareA").value, $("shareB").value);
+    r.error ? show($("recoverOut"), r.error, true) : show($("recoverOut"), r.value);
+  };
+}).catch((e) => show($("status"), "Could not load kinga.wasm: " + e, true));
+</script>
+</body>
+</html>
