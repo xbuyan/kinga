@@ -25,6 +25,19 @@ pre{white-space:pre-wrap;background:#f4f4f4;padding:.5rem;min-height:1.5rem}
 <textarea id="shareB" rows="2" placeholder="Share 2"></textarea>
 <button id="recover" disabled>Recover phrase</button>
 <pre id="recoverOut"></pre>
+<h2>Split a passphrase</h2>
+<textarea id="pass" rows="2">correct horse battery staple</textarea>
+<button id="splitP" disabled>Split into 3 shares</button>
+<pre id="splitPOut"></pre>
+<h2>Recover a passphrase from two shares</h2>
+<textarea id="shareC" rows="2" placeholder="Share 1"></textarea>
+<textarea id="shareD" rows="2" placeholder="Share 2"></textarea>
+<button id="recoverP" disabled>Recover passphrase</button>
+<pre id="recoverPOut"></pre>
+<h2>Verify a log</h2>
+<textarea id="log" rows="6" placeholder="Paste the log text"></textarea>
+<button id="verify" disabled>Verify log</button>
+<pre id="verifyOut"></pre>
 <script src="wasm_exec.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -33,14 +46,26 @@ const go = new Go();
 WebAssembly.instantiateStreaming(fetch("kinga.wasm"), go.importObject).then((r) => {
   go.run(r.instance);
   $("status").textContent = "Ready. Everything runs locally in this page.";
-  $("split").disabled = $("recover").disabled = false;
+  for (const id of ["split","recover","splitP","recoverP","verify"]) $(id).disabled = false;
   $("split").onclick = () => {
     const s = kinga.splitWallet($("phrase").value);
-    s.error ? show($("splitOut"), s.error, true) : show($("splitOut"), s.shares.join("\n"));
+    s.error ? show($("splitOut"), s.error, true) : show($("splitOut"), "Set ID: " + s.setID + "\n" + s.shares.join("\n"));
   };
   $("recover").onclick = () => {
     const r = kinga.recoverWallet($("shareA").value, $("shareB").value);
     r.error ? show($("recoverOut"), r.error, true) : show($("recoverOut"), r.value);
+  };
+  $("splitP").onclick = () => {
+    const s = kinga.splitPassphrase($("pass").value);
+    s.error ? show($("splitPOut"), s.error, true) : show($("splitPOut"), "Set ID: " + s.setID + "\n" + s.shares.join("\n"));
+  };
+  $("recoverP").onclick = () => {
+    const r = kinga.recoverPassphrase($("shareC").value, $("shareD").value);
+    r.error ? show($("recoverPOut"), r.error, true) : show($("recoverPOut"), r.value);
+  };
+  $("verify").onclick = () => {
+    const r = kinga.verifyLog($("log").value);
+    r.error ? show($("verifyOut"), r.error, true) : show($("verifyOut"), r.value);
   };
 }).catch((e) => show($("status"), "Could not load kinga.wasm: " + e, true));
 </script>
