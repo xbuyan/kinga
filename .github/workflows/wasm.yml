@@ -30,6 +30,7 @@ jobs:
             echo '### kinga.wasm build'
             echo '```'
             cat dist/SHA256SUMS dist/GO_VERSION.txt
+            go version -m dist/kinga.wasm || echo 'build info not readable'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
