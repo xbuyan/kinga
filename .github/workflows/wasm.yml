@@ -24,6 +24,11 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/
           go version > dist/GO_VERSION.txt
           cd dist && sha256sum kinga.wasm wasm_exec.js > SHA256SUMS
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: smoke test
+        run: node scripts/smoke.mjs dist
       - name: show hashes
         run: |
           {

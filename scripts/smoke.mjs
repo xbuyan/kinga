@@ -1,13 +1,17 @@
 // Smoke test for the browser build: loads web/kinga.wasm in Node and
-// checks the global "kinga" object. Run scripts/build-web.ps1 first.
+// checks the global "kinga" object. Usage: node scripts/smoke.mjs [dir]
+// where dir holds kinga.wasm and wasm_exec.js (default: web/).
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const web = fileURLToPath(new URL("../web/", import.meta.url));
-await import(new URL("../web/wasm_exec.js", import.meta.url));
+const dir = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : fileURLToPath(new URL("../web/", import.meta.url));
+await import(pathToFileURL(path.join(dir, "wasm_exec.js")).href);
 const go = new globalThis.Go();
 const wasm = await WebAssembly.instantiate(
-  fs.readFileSync(web + "kinga.wasm"), go.importObject);
+  fs.readFileSync(path.join(dir, "kinga.wasm")), go.importObject);
 go.run(wasm.instance); // never resolves: Go main blocks in select{}
 for (let i = 0; i < 100 && !globalThis.kinga; i++) {
   await new Promise((r) => setTimeout(r, 50));
