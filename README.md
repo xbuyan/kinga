@@ -182,7 +182,9 @@ Live tests (in `internal/keysend` and `internal/integration`) skip automatically
 
 ## Browser demo (experimental)
 
-A static page runs Kinga's split and recover code in your browser as WebAssembly (`cmd/wasm`, built by `scripts/build-web.ps1`). It covers wallet split and recover only. **Use a test phrase, never a real seed.** Kinga has not been audited, and the limits below are the reason a browser page is not a place for real funds.
+A static page runs Kinga's split and recover code in your browser as WebAssembly (`cmd/wasm`, built by `scripts/build-web.ps1`). It covers wallet and passphrase split and recover, shows the set ID after a split, and verifies the hash chain of a pasted log. **Use a test phrase, never a real seed.** Kinga has not been audited, and the limits below are the reason a browser page is not a place for real funds.
+
+A smoke test (`scripts/smoke.mjs`, 13 checks) loads the built wasm in Node and runs in CI on every push. It does not open the page, so the page itself is tested by hand, and it has no valid-log check yet.
 
 | Limit of the demo | Planned fix |
 |---|---|
