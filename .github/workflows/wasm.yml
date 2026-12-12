@@ -1,0 +1,48 @@
+name: wasm
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: build wasm
+        run: |
+          mkdir dist
+          GOOS=js GOARCH=wasm go build -trimpath -o dist/kinga.wasm ./cmd/wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/
+          go version > dist/GO_VERSION.txt
+          cd dist && sha256sum kinga.wasm wasm_exec.js > SHA256SUMS
+      - name: show hashes
+        run: |
+          {
+            echo '### kinga.wasm build'
+            echo '```'
+            cat dist/SHA256SUMS dist/GO_VERSION.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinga-web
+          path: dist/
+      - name: attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            echo "no release for $GITHUB_REF_NAME; see the run summary and artifact"
+          fi
