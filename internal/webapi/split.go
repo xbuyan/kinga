@@ -1,9 +1,15 @@
 package webapi
 
-import "github.com/xbuyan/kinga/internal/flow"
+import (
+	"encoding/hex"
 
-// SplitResult is the three encoded shares or a plain-language error.
+	"github.com/xbuyan/kinga/internal/flow"
+)
+
+// SplitResult is the set ID (lowercase hex, as the CLI prints it), the three
+// encoded shares, or a plain-language error.
 type SplitResult struct {
+	SetID  string
 	Shares []string
 	Error  string
 }
@@ -14,18 +20,18 @@ func SplitWallet(mnemonic string) SplitResult {
 	if err != nil {
 		return SplitResult{Error: err.Error()}
 	}
-	_, shares, err := flow.SplitWallet(entropy)
+	setID, shares, err := flow.SplitWallet(entropy)
 	if err != nil {
 		return SplitResult{Error: err.Error()}
 	}
-	return SplitResult{Shares: shares}
+	return SplitResult{SetID: hex.EncodeToString(setID), Shares: shares}
 }
 
 // SplitPassphrase splits a BIP39 passphrase into its own 2-of-3 set.
 func SplitPassphrase(pass string) SplitResult {
-	_, shares, err := flow.SplitPassphrase(pass)
+	setID, shares, err := flow.SplitPassphrase(pass)
 	if err != nil {
 		return SplitResult{Error: err.Error()}
 	}
-	return SplitResult{Shares: shares}
+	return SplitResult{SetID: hex.EncodeToString(setID), Shares: shares}
 }

@@ -1,6 +1,7 @@
 package webapi
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,5 +137,44 @@ func TestVerifyLog(t *testing.T) {
 	tampered := strings.Replace(text, "guardian-one", "guardian-xxx", 1)
 	if r := VerifyLog(tampered); r.Error == "" {
 		t.Errorf("tampered log verified: %+v", r)
+	}
+}
+
+func checkSetID(t *testing.T, name string, r SplitResult) {
+	t.Helper()
+	if r.Error != "" || r.SetID == "" {
+		t.Fatalf("%s: split failed: %q, set ID %q", name, r.Error, r.SetID)
+	}
+	if _, err := hex.DecodeString(r.SetID); err != nil {
+		t.Errorf("%s: set ID %q is not hex: %v", name, r.SetID, err)
+	}
+	if r.SetID != strings.ToLower(r.SetID) {
+		t.Errorf("%s: set ID %q is not lowercase", name, r.SetID)
+	}
+}
+
+func TestSetID(t *testing.T) {
+	const other = "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong"
+	a, b, c := SplitWallet(phrase), SplitWallet(phrase), SplitWallet(other)
+	checkSetID(t, "wallet a", a)
+	checkSetID(t, "wallet b", b)
+	checkSetID(t, "wallet other", c)
+	if len(a.SetID) != 16 {
+		t.Errorf("wallet set ID %q: want 16 hex characters", a.SetID)
+	}
+	if a.SetID != b.SetID {
+		t.Errorf("same phrase gave different set IDs: %q and %q", a.SetID, b.SetID)
+	}
+	if a.SetID == c.SetID {
+		t.Errorf("different phrases share set ID %q", a.SetID)
+	}
+	p, q := SplitPassphrase("correct horse battery"), SplitPassphrase("correct horse battery")
+	checkSetID(t, "passphrase p", p)
+	checkSetID(t, "passphrase q", q)
+	if p.SetID == q.SetID {
+		t.Errorf("two passphrase splits share set ID %q", p.SetID)
+	}
+	if r := SplitWallet("not a real phrase"); r.Error == "" || r.SetID != "" {
+		t.Errorf("failed split: error %q, set ID %q", r.Error, r.SetID)
 	}
 }
