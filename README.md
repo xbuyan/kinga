@@ -186,9 +186,11 @@ A static page runs Kinga's split and recover code in your browser as WebAssembly
 
 A smoke test (`scripts/smoke.mjs`, 13 checks) loads the built wasm in Node and runs in CI on every push. It does not open the page, so the page itself is tested by hand, and it has no valid-log check yet.
 
+The demo is live at https://xbuyan.github.io/kinga/ on GitHub Pages. `.github/workflows/pages.yml` rebuilds the wasm with the `go.mod` toolchain, runs the smoke test on the exact files it publishes, and deploys on every push to `main`, so the page always matches the latest code, not only tagged releases. The checksums are at `/SHA256SUMS` and the Go version at `/GO_VERSION.txt`.
+
 | Limit of the demo | Planned fix |
 |---|---|
-| The server hosting the page could swap the wasm for a malicious build | Publish the SHA-256 of `kinga.wasm` beside the page. The build is reproducible (CI and a Windows laptop produce the same hash), so anyone can rebuild and compare |
+| The server hosting the page could swap the wasm for a malicious build | Done: the SHA-256 of `kinga.wasm` is published beside the page (`/SHA256SUMS`, with `/GO_VERSION.txt`). The build is reproducible (CI and a Windows laptop produce the same hash), so anyone can rebuild and compare. The hash is served from the same host as the wasm, so it only protects people who rebuild and compare |
 | Browser extensions and page memory can read what you type | Use the command-line tool on an offline machine for real funds; guided Android flows are planned (workstream 4) |
 | No live distribute or receive: Lightning delivery needs a node | Node-free delivery over Nostr, QR codes and paper shares (workstream 1) |
 | Removing the end of a log is not detected | Verify the log against a saved head hash kept by the owner |
