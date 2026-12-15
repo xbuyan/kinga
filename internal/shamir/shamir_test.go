@@ -14,8 +14,8 @@ func TestSplit_ProducesCorrectShareCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Split() returned unexpected error: %v", err)
 	}
-	if len(shares) != shareCount {
-		t.Fatalf("Split() returned %d shares, want %d", len(shares), shareCount)
+	if len(shares) != DefaultShares {
+		t.Fatalf("Split() returned %d shares, want %d", len(shares), DefaultShares)
 	}
 	seen := make(map[byte]bool)
 	for _, s := range shares {

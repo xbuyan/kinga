@@ -2,13 +2,40 @@ package shamir
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 )
 
 const (
-	shareCount = 3 //n: total shares generated
-	threshold  = 2 // k: shares required to reconstruct
+	// DefaultShares and DefaultThreshold are the n and k used by Split
+	// and Combine, which keep the original fixed 2-of-3 behaviour.
+	DefaultShares    = 3
+	DefaultThreshold = 2
+
+	// MinThreshold is the smallest allowed k. With k = 1 every share
+	// would equal the secret, which is no sharing at all.
+	MinThreshold = 2
+	// MaxShares is the largest allowed n: x is one byte and x = 0 is
+	// reserved for the secret.
+	MaxShares = 255
 )
+
+// ErrInvalidParams is wrapped by every error caused by a bad k or n.
+var ErrInvalidParams = errors.New("shamir: invalid threshold or share count")
+
+// checkParams enforces MinThreshold <= k <= n <= MaxShares.
+func checkParams(k, n int) error {
+	if k < MinThreshold {
+		return fmt.Errorf("%w: threshold %d is below the minimum of %d", ErrInvalidParams, k, MinThreshold)
+	}
+	if n > MaxShares {
+		return fmt.Errorf("%w: %d shares is above the maximum of %d", ErrInvalidParams, n, MaxShares)
+	}
+	if k > n {
+		return fmt.Errorf("%w: threshold %d is larger than the share count %d", ErrInvalidParams, k, n)
+	}
+	return nil
+}
 
 // share is one point (x, y) on the secret polynomial, for a single byte
 // of the original secret. A full share for multi-byte secret is a
@@ -19,10 +46,6 @@ type Share struct {
 	YVal []byte // one y-value per byte of the original secret
 }
 
-// Split divides secret into shareCount shares, any threshold of which
-// can reconstruct the original secret exactly. Each byte of the secret
-// is split independently using its own random degree-(threshold-1)
-// polynomial with that byte as the constant term.
 // gfAdd returns a + b in GF(256). Addition in this field is XOR —
 // there is no carrying, which is a direct consequence of GF(256)
 // being built from GF(2) (bits) rather than base-10 digits.
@@ -62,16 +85,28 @@ func evalPolynomial(coeffs []byte, x byte) byte {
 	}
 	return result
 }
+
+// Split divides secret into DefaultShares shares, any DefaultThreshold of
+// which reconstruct it. It is SplitKN(secret, DefaultThreshold, DefaultShares).
 func Split(secret []byte) ([]Share, error) {
+	return SplitKN(secret, DefaultThreshold, DefaultShares)
+}
 
+// SplitKN divides secret into n shares, any k of which can reconstruct
+// the original secret exactly and any k-1 of which reveal nothing about
+// it. Each byte of the secret is split independently using its own random
+// degree-(k-1) polynomial with that byte as the constant term.
+func SplitKN(secret []byte, k, n int) ([]Share, error) {
+	if err := checkParams(k, n); err != nil {
+		return nil, err
+	}
 	if len(secret) == 0 {
-
 		return nil, fmt.Errorf("shamir: secret must not be empty")
 	}
 
-	shares := make([]Share, shareCount)
+	shares := make([]Share, n)
 
-	for i := 0; i < shareCount; i++ {
+	for i := 0; i < n; i++ {
 
 		shares[i] = Share{
 
@@ -81,15 +116,15 @@ func Split(secret []byte) ([]Share, error) {
 	}
 
 	for byteIdx, secretByte := range secret {
-		// Build a random degree-(threshold-1) polynomial for this byte:
-		// f(x) = secretByte + c1*x + c2*x^2 + ... (threshold-1 random coefficients)
-		coeffs := make([]byte, threshold)
+		// Build a random degree-(k-1) polynomial for this byte:
+		// f(x) = secretByte + c1*x + c2*x^2 + ... (k-1 random coefficients)
+		coeffs := make([]byte, k)
 		coeffs[0] = secretByte // constant term = the secret byte
 		if _, err := rand.Read(coeffs[1:]); err != nil {
 			return nil, fmt.Errorf("shamir: failed to generate random polynomial coefficients: %w", err)
 		}
 
-		for i := 0; i < shareCount; i++ {
+		for i := 0; i < n; i++ {
 			x := shares[i].X
 			shares[i].YVal[byteIdx] = evalPolynomial(coeffs, x)
 		}
@@ -123,17 +158,26 @@ func gfInverse(a byte) byte {
 	return result
 }
 
-// Combine reconstructs the original secret from exactly `threshold` shares
-// using Lagrange interpolation evaluated at x=0, entirely in GF(256).
-// It is a hard error to supply anything other than exactly `threshold`
-// shares — see the design discussion on why threshold must be checked
-// explicitly rather than inferred from share count.
+// Combine reconstructs a secret split with the default 2-of-3 parameters.
+// It is CombineK(shares, DefaultThreshold).
 func Combine(shares []Share) ([]byte, error) {
-	if len(shares) != threshold {
-		return nil, fmt.Errorf("shamir: combine requires exactly %d shares, got %d", threshold, len(shares))
+	return CombineK(shares, DefaultThreshold)
+}
+
+// CombineK reconstructs the original secret from exactly k shares using
+// Lagrange interpolation evaluated at x=0, entirely in GF(256). It is a
+// hard error to supply anything other than exactly k shares: k must be
+// checked explicitly, because interpolating the wrong number of points
+// returns a wrong secret without any error.
+func CombineK(shares []Share, k int) ([]byte, error) {
+	if k < MinThreshold || k > MaxShares {
+		return nil, fmt.Errorf("%w: threshold %d is outside %d-%d", ErrInvalidParams, k, MinThreshold, MaxShares)
+	}
+	if len(shares) != k {
+		return nil, fmt.Errorf("shamir: combine requires exactly %d shares, got %d", k, len(shares))
 	}
 
-	seen := make(map[byte]bool, threshold)
+	seen := make(map[byte]bool, k)
 	secretLen := len(shares[0].YVal)
 	for _, s := range shares {
 		if seen[s.X] {
