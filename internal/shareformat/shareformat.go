@@ -84,22 +84,9 @@ func encode(prefix string, s shamir.Share, setID []byte) (string, error) {
 // decode tolerates upper case, spaces or dashes between groups, and
 // surrounding whitespace.
 func decode(prefix, text string) (shamir.Share, []byte, error) {
-	cleaned := strings.ToLower(strings.TrimSpace(text))
-	if !strings.HasPrefix(cleaned, prefix) {
-		return shamir.Share{}, nil, ErrWrongPrefix
-	}
-	cleaned = strings.TrimPrefix(cleaned, prefix)
-	cleaned = strings.Map(func(r rune) rune {
-		switch r {
-		case '-', ' ', '\t', '\r', '\n':
-			return -1
-		}
-		return r
-	}, cleaned)
-
-	raw, err := hex.DecodeString(cleaned)
+	raw, err := unwrap(prefix, text)
 	if err != nil {
-		return shamir.Share{}, nil, fmt.Errorf("%w: %v", ErrBadEncoding, err)
+		return shamir.Share{}, nil, err
 	}
 	if len(raw) < 1+recovery.SetIDLen+1+checksumLen {
 		return shamir.Share{}, nil, ErrTooShort
@@ -118,6 +105,30 @@ func decode(prefix, text string) (shamir.Share, []byte, error) {
 	yVal := append([]byte(nil), body[1+recovery.SetIDLen:]...)
 
 	return shamir.Share{X: x, YVal: yVal}, setID, nil
+}
+
+// unwrap strips the prefix and formatting from a share string and
+// returns the raw bytes of the hex payload. It does not check length or
+// checksum.
+func unwrap(prefix, text string) ([]byte, error) {
+	cleaned := strings.ToLower(strings.TrimSpace(text))
+	if !strings.HasPrefix(cleaned, prefix) {
+		return nil, ErrWrongPrefix
+	}
+	cleaned = strings.TrimPrefix(cleaned, prefix)
+	cleaned = strings.Map(func(r rune) rune {
+		switch r {
+		case '-', ' ', '\t', '\r', '\n':
+			return -1
+		}
+		return r
+	}, cleaned)
+
+	raw, err := hex.DecodeString(cleaned)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadEncoding, err)
+	}
+	return raw, nil
 }
 
 func group(s string) string {
