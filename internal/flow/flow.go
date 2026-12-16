@@ -63,6 +63,17 @@ func (e *ParamsMismatchError) Error() string {
 		e.A.K, e.A.N, e.B.K, e.B.N)
 }
 
+// CheckParams checks that every share declares the same k-of-n shape as
+// the first.
+func CheckParams(params []shareformat.Params) error {
+	for _, p := range params[1:] {
+		if p != params[0] {
+			return &ParamsMismatchError{A: params[0], B: p}
+		}
+	}
+	return nil
+}
+
 // CheckSet checks that decoded shares all carry the same set ID and are
 // different shares. The set-ID check comes first, as in the CLI.
 func CheckSet(shares []shamir.Share, ids [][]byte) error {
@@ -225,10 +236,8 @@ func decodeSet(texts []string, dec func(string) (shamir.Share, []byte, shareform
 			return decodedSet{}, &SetMismatchError{A: d.ids[0], B: d.ids[i]}
 		}
 	}
-	for _, p := range all[1:] {
-		if p != d.params {
-			return decodedSet{}, &ParamsMismatchError{A: d.params, B: p}
-		}
+	if err := CheckParams(all); err != nil {
+		return decodedSet{}, err
 	}
 	if err := CheckSet(d.shares, d.ids); err != nil {
 		return decodedSet{}, err
@@ -269,4 +278,10 @@ func RecoverPassphraseShares(texts []string) (string, error) {
 		return "", err
 	}
 	return passphrase.RecoverK(d.shares, d.params.K)
+}
+
+// RecoverPassphraseK recombines exactly k passphrase shares and returns
+// the passphrase.
+func RecoverPassphraseK(shares []shamir.Share, k int) (string, error) {
+	return passphrase.RecoverK(shares, k)
 }

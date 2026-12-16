@@ -12,6 +12,7 @@ import (
 
 	"github.com/xbuyan/kinga/internal/bip39"
 	"github.com/xbuyan/kinga/internal/flow"
+	"github.com/xbuyan/kinga/internal/shamir"
 )
 
 // stdinReader is shared so piped input (mnemonic on line 1, passphrase
@@ -23,8 +24,21 @@ func runSplit() {
 	entropyFile := fs.String("entropy-file", "./kinga-entropy.bin", "entropy file written by 'kinga generate' (used when no mnemonic option is given)")
 	fromStdin := fs.Bool("stdin", false, "read an existing wallet's mnemonic (12 to 24 words) from the terminal (hidden) or from piped input; recommended")
 	fromMnemonic := fs.String("from-mnemonic", "", "existing wallet's mnemonic as an argument; leaves the seed in your shell history, prefer --stdin")
-	withPassphrase := fs.Bool("passphrase", false, "also split the wallet's BIP39 passphrase (the \"25th word\") into its own 2-of-3 share set, for separate guardians")
+	withPassphrase := fs.Bool("passphrase", false, "also split the wallet's BIP39 passphrase (the \"25th word\") into its own share set (same k-of-n), for separate guardians")
+	threshold := fs.Int("threshold", shamir.DefaultThreshold, "k: how many shares recover the wallet; giving --threshold or --shares writes version 2 (kinga2) shares")
+	shareTotal := fs.Int("shares", shamir.DefaultShares, "n: how many shares to create, yours included")
 	fs.Parse(os.Args[2:])
+
+	explicitShape := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "threshold" || f.Name == "shares" {
+			explicitShape = true
+		}
+	})
+	k, n := *threshold, *shareTotal
+	if k < shamir.MinThreshold || n > shamir.MaxShares || k > n {
+		fatalf("a %d-of-%d split is not valid: need %d <= --threshold <= --shares <= %d", k, n, shamir.MinThreshold, shamir.MaxShares)
+	}
 
 	if *fromStdin && strings.TrimSpace(*fromMnemonic) != "" {
 		fatalf("use either --stdin or --from-mnemonic, not both")
@@ -61,35 +75,40 @@ func runSplit() {
 		}
 	}
 
-	setID, encoded, err := flow.SplitWallet(entropy)
+	var setID []byte
+	var encoded []string
+	if explicitShape {
+		setID, encoded, err = flow.SplitWalletKN(entropy, k, n)
+	} else {
+		setID, encoded, err = flow.SplitWallet(entropy)
+	}
 	if err != nil {
 		fatalf("%v", err)
 	}
 
-	printSet("Kinga: Secret Split (2-of-3)", setID, []string{
-		"Share 1 - KEEP THIS YOURSELF. Do not distribute it.",
-		"Share 2 - give to Guardian A:",
-		"Share 3 - give to Guardian B:",
-	}, encoded)
-	fmt.Println("Any 2 of these 3 shares recover your wallet. One alone reveals nothing.")
+	printSet(fmt.Sprintf("Kinga: Secret Split (%d-of-%d)", k, n), setID, shareLabels("Share", 0, n), encoded)
+	fmt.Println(joinLines(trustLines(k, n)))
 	fmt.Println("Copy each share exactly as shown; the dashes are optional when typing it back.")
 
 	if *withPassphrase {
-		pSetID, pEncoded, perr := flow.SplitPassphrase(pass)
+		var pSetID []byte
+		var pEncoded []string
+		var perr error
+		if explicitShape {
+			pSetID, pEncoded, perr = flow.SplitPassphraseKN(pass, k, n)
+		} else {
+			pSetID, pEncoded, perr = flow.SplitPassphrase(pass)
+		}
 		if perr != nil {
 			fatalf("%v", perr)
 		}
 
 		fmt.Println()
-		printSet("Kinga: Passphrase Split (2-of-3)", pSetID, []string{
-			"Passphrase share 1 - KEEP THIS YOURSELF. Do not distribute it.",
-			"Passphrase share 2 - give to Guardian C:",
-			"Passphrase share 3 - give to Guardian D:",
-		}, pEncoded)
-		fmt.Println("Choose Guardians C and D who are NOT Guardians A or B. The passphrase exists so")
-		fmt.Println("that two seed guardians colluding still cannot open your wallet, and that only")
-		fmt.Println("holds if they cannot also reach two passphrase shares.")
-		fmt.Println("Recovering the wallet needs two shares of EACH set: 'kinga recover --passphrase'.")
+		printSet(fmt.Sprintf("Kinga: Passphrase Split (%d-of-%d)", k, n), pSetID, shareLabels("Passphrase share", n-1, n), pEncoded)
+		fmt.Printf("Choose these guardians from people who are NOT among the wallet guardians (%s).\n", guardianRange(0, n-1))
+		fmt.Println("The passphrase exists so that guardians colluding on the seed still cannot open")
+		fmt.Println("your wallet, and that only holds if they cannot also reach enough passphrase shares.")
+		fmt.Printf("Recovering the wallet needs %d shares of EACH set: 'kinga recover --passphrase'.\n", k)
 	} else if usedMnemonic {
 		fmt.Println()
 		fmt.Println("NOTE: these shares protect the mnemonic words only. If your wallet also uses a")
