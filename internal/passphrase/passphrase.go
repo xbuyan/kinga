@@ -78,9 +78,16 @@ func NewSetID() ([]byte, error) {
 	return id, nil
 }
 
-// Recover combines two passphrase shares and returns the passphrase.
+// Recover combines two passphrase shares and returns the passphrase. It
+// is RecoverK for the default 2-of-3 shape.
 func Recover(shares []shamir.Share) (string, error) {
-	secret, err := shamir.Combine(shares)
+	return RecoverK(shares, shamir.DefaultThreshold)
+}
+
+// RecoverK combines exactly k passphrase shares and returns the
+// passphrase.
+func RecoverK(shares []shamir.Share, k int) (string, error) {
+	secret, err := shamir.CombineK(shares, k)
 	if err != nil {
 		return "", fmt.Errorf("passphrase: could not combine shares: %w", err)
 	}

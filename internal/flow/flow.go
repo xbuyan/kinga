@@ -54,16 +54,37 @@ func (e *SameShareError) Error() string {
 
 func (e *SameShareError) Is(target error) bool { return target == ErrSameShare }
 
+// ParamsMismatchError is reported when shares with the same set ID
+// disagree about the k-of-n shape of the set.
+type ParamsMismatchError struct{ A, B shareformat.Params }
+
+func (e *ParamsMismatchError) Error() string {
+	return fmt.Sprintf("these shares disagree about the set: one says %d-of-%d, another says %d-of-%d; a share may have been altered",
+		e.A.K, e.A.N, e.B.K, e.B.N)
+}
+
+// CheckSet checks that decoded shares all carry the same set ID and are
+// different shares. The set-ID check comes first, as in the CLI.
+func CheckSet(shares []shamir.Share, ids [][]byte) error {
+	for i := 1; i < len(ids); i++ {
+		if !bytes.Equal(ids[0], ids[i]) {
+			return &SetMismatchError{A: ids[0], B: ids[i]}
+		}
+	}
+	seen := make(map[byte]bool, len(shares))
+	for _, s := range shares {
+		if seen[s.X] {
+			return &SameShareError{X: int(s.X)}
+		}
+		seen[s.X] = true
+	}
+	return nil
+}
+
 // CheckPair checks that two decoded shares belong to the same set and
 // are different shares. The set-ID check comes first, as in the CLI.
 func CheckPair(a shamir.Share, aID []byte, b shamir.Share, bID []byte) error {
-	if !bytes.Equal(aID, bID) {
-		return &SetMismatchError{A: aID, B: bID}
-	}
-	if a.X == b.X {
-		return &SameShareError{X: int(a.X)}
-	}
-	return nil
+	return CheckSet([]shamir.Share{a, b}, [][]byte{aID, bID})
 }
 
 // SplitWallet splits wallet entropy into three 2-of-3 shares and
@@ -124,4 +145,128 @@ func RecoverWallet(shares []shamir.Share, setID []byte) (string, error) {
 // passphrase. Errors are returned unchanged (see passphrase.ErrCorrupt).
 func RecoverPassphrase(shares []shamir.Share) (string, error) {
 	return passphrase.Recover(shares)
+}
+
+// SplitWalletKN splits wallet entropy into n version 2 shares, any k of
+// which recover it, and returns the set ID and the encoded shares.
+func SplitWalletKN(entropy []byte, k, n int) ([]byte, []string, error) {
+	shares, err := shamir.SplitKN(entropy, k, n)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to split entropy: %w", err)
+	}
+	setID := recovery.SetID(entropy)
+	p := shareformat.Params{K: k, N: n}
+	encoded := make([]string, len(shares))
+	for i, sh := range shares {
+		encoded[i], err = shareformat.EncodeKN(sh, setID, p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to encode share %d: %w", i+1, err)
+		}
+	}
+	return setID, encoded, nil
+}
+
+// SplitPassphraseKN splits a BIP39 passphrase into its own n version 2
+// shares, any k of which recover it, and returns the set ID and the
+// encoded shares.
+func SplitPassphraseKN(pass string, k, n int) ([]byte, []string, error) {
+	packed, err := passphrase.Pack(pass)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot protect the passphrase: %w", err)
+	}
+	shares, err := shamir.SplitKN(packed, k, n)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to split the passphrase: %w", err)
+	}
+	setID, err := passphrase.NewSetID()
+	if err != nil {
+		return nil, nil, err
+	}
+	p := shareformat.Params{K: k, N: n}
+	encoded := make([]string, len(shares))
+	for i, sh := range shares {
+		encoded[i], err = shareformat.EncodePassphraseKN(sh, setID, p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to encode passphrase share %d: %w", i+1, err)
+		}
+	}
+	return setID, encoded, nil
+}
+
+type decodedSet struct {
+	shares []shamir.Share
+	ids    [][]byte
+	params shareformat.Params
+}
+
+// decodeSet decodes every share string (version 1 or 2), checks that
+// they belong together and that exactly k of them were given, where k is
+// read from the shares themselves. Checks run in this order: set ID,
+// then k-of-n shape, then duplicate share numbers, then the count.
+func decodeSet(texts []string, dec func(string) (shamir.Share, []byte, shareformat.Params, error)) (decodedSet, error) {
+	if len(texts) == 0 {
+		return decodedSet{}, fmt.Errorf("%w: no shares were given", recovery.ErrWrongShareCount)
+	}
+	var d decodedSet
+	all := make([]shareformat.Params, 0, len(texts))
+	for i, text := range texts {
+		sh, id, p, err := dec(text)
+		if err != nil {
+			return decodedSet{}, fmt.Errorf("share %d: %w", i+1, err)
+		}
+		d.shares = append(d.shares, sh)
+		d.ids = append(d.ids, id)
+		all = append(all, p)
+	}
+	d.params = all[0]
+
+	for i := 1; i < len(d.ids); i++ {
+		if !bytes.Equal(d.ids[0], d.ids[i]) {
+			return decodedSet{}, &SetMismatchError{A: d.ids[0], B: d.ids[i]}
+		}
+	}
+	for _, p := range all[1:] {
+		if p != d.params {
+			return decodedSet{}, &ParamsMismatchError{A: d.params, B: p}
+		}
+	}
+	if err := CheckSet(d.shares, d.ids); err != nil {
+		return decodedSet{}, err
+	}
+	if len(d.shares) != d.params.K {
+		return decodedSet{}, fmt.Errorf("%w: this set is %d-of-%d, so it needs exactly %d shares, got %d",
+			recovery.ErrWrongShareCount, d.params.K, d.params.N, d.params.K, len(d.shares))
+	}
+	return d, nil
+}
+
+// RecoverWalletShares decodes wallet share strings (version 1 or 2),
+// reads k from them and returns the mnemonic. Errors keep their types
+// so callers can match them with errors.Is and errors.As.
+func RecoverWalletShares(texts []string) (string, error) {
+	d, err := decodeSet(texts, shareformat.DecodeAny)
+	if err != nil {
+		return "", err
+	}
+	return RecoverWalletK(d.shares, d.ids[0], d.params.K)
+}
+
+// RecoverWalletK recombines exactly k wallet shares and returns the
+// mnemonic.
+func RecoverWalletK(shares []shamir.Share, setID []byte, k int) (string, error) {
+	result, err := recovery.RecoverWithSetIDK(shares, setID, k)
+	if err != nil {
+		return "", err
+	}
+	return result.Mnemonic, nil
+}
+
+// RecoverPassphraseShares decodes passphrase share strings (version 1 or
+// 2), reads k from them and returns the passphrase.
+func RecoverPassphraseShares(texts []string) (string, error) {
+	d, err := decodeSet(texts, shareformat.DecodePassphraseAny)
+	if err != nil {
+		return "", err
+	}
+	return passphrase.RecoverK(d.shares, d.params.K)
 }

@@ -24,18 +24,23 @@ func SetID(entropy []byte) []byte {
 
 // RecoverWithSetID is like Recover, but verifies the reconstructed
 // entropy against the set ID carried inside every share, so the user
-// never has to type a fingerprint.
+// never has to type a fingerprint. It is RecoverWithSetIDK for the
+// default 2-of-3 shape.
 func RecoverWithSetID(shares []shamir.Share, setID []byte) (Result, error) {
-	const requiredShares = 2
+	return RecoverWithSetIDK(shares, setID, shamir.DefaultThreshold)
+}
 
-	if len(shares) != requiredShares {
-		return Result{}, fmt.Errorf("%w: got %d shares, want %d", ErrWrongShareCount, len(shares), requiredShares)
+// RecoverWithSetIDK recombines exactly k shares of a k-of-n set and
+// verifies the result against the set ID.
+func RecoverWithSetIDK(shares []shamir.Share, setID []byte, k int) (Result, error) {
+	if len(shares) != k {
+		return Result{}, fmt.Errorf("%w: got %d shares, want %d", ErrWrongShareCount, len(shares), k)
 	}
 	if len(setID) != SetIDLen {
 		return Result{}, fmt.Errorf("%w: set ID must be %d bytes, got %d", ErrFingerprintMismatch, SetIDLen, len(setID))
 	}
 
-	entropy, err := shamir.Combine(shares)
+	entropy, err := shamir.CombineK(shares, k)
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %v", ErrShareCombination, err)
 	}
