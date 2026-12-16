@@ -25,16 +25,10 @@ func runSplit() {
 	fromStdin := fs.Bool("stdin", false, "read an existing wallet's mnemonic (12 to 24 words) from the terminal (hidden) or from piped input; recommended")
 	fromMnemonic := fs.String("from-mnemonic", "", "existing wallet's mnemonic as an argument; leaves the seed in your shell history, prefer --stdin")
 	withPassphrase := fs.Bool("passphrase", false, "also split the wallet's BIP39 passphrase (the \"25th word\") into its own share set (same k-of-n), for separate guardians")
-	threshold := fs.Int("threshold", shamir.DefaultThreshold, "k: how many shares recover the wallet; giving --threshold or --shares writes version 2 (kinga2) shares")
+	threshold := fs.Int("threshold", shamir.DefaultThreshold, "k: how many shares recover the wallet")
 	shareTotal := fs.Int("shares", shamir.DefaultShares, "n: how many shares to create, yours included")
 	fs.Parse(os.Args[2:])
 
-	explicitShape := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "threshold" || f.Name == "shares" {
-			explicitShape = true
-		}
-	})
 	k, n := *threshold, *shareTotal
 	if k < shamir.MinThreshold || n > shamir.MaxShares || k > n {
 		fatalf("a %d-of-%d split is not valid: need %d <= --threshold <= --shares <= %d", k, n, shamir.MinThreshold, shamir.MaxShares)
@@ -75,37 +69,24 @@ func runSplit() {
 		}
 	}
 
-	var setID []byte
-	var encoded []string
-	if explicitShape {
-		setID, encoded, err = flow.SplitWalletKN(entropy, k, n)
-	} else {
-		setID, encoded, err = flow.SplitWallet(entropy)
-	}
+	setID, encoded, err := flow.SplitWalletKN(entropy, k, n)
 	if err != nil {
 		fatalf("%v", err)
 	}
 
-	printSet(fmt.Sprintf("Kinga: Secret Split (%d-of-%d)", k, n), setID, shareLabels("Share", 0, n), encoded)
-	fmt.Println(joinLines(trustLines(k, n)))
+	printSet(fmt.Sprintf("Kinga: Secret Split (%d-of-%d)", k, n), setID, flow.ShareLabels("Share", 0, n), encoded)
+	fmt.Println(strings.Join(flow.TrustLines(k, n), "\n"))
 	fmt.Println("Copy each share exactly as shown; the dashes are optional when typing it back.")
 
 	if *withPassphrase {
-		var pSetID []byte
-		var pEncoded []string
-		var perr error
-		if explicitShape {
-			pSetID, pEncoded, perr = flow.SplitPassphraseKN(pass, k, n)
-		} else {
-			pSetID, pEncoded, perr = flow.SplitPassphrase(pass)
-		}
+		pSetID, pEncoded, perr := flow.SplitPassphraseKN(pass, k, n)
 		if perr != nil {
 			fatalf("%v", perr)
 		}
 
 		fmt.Println()
-		printSet(fmt.Sprintf("Kinga: Passphrase Split (%d-of-%d)", k, n), pSetID, shareLabels("Passphrase share", n-1, n), pEncoded)
-		fmt.Printf("Choose these guardians from people who are NOT among the wallet guardians (%s).\n", guardianRange(0, n-1))
+		printSet(fmt.Sprintf("Kinga: Passphrase Split (%d-of-%d)", k, n), pSetID, flow.ShareLabels("Passphrase share", n-1, n), pEncoded)
+		fmt.Printf("Choose these guardians from people who are NOT among the wallet guardians (%s).\n", flow.GuardianRange(0, n-1))
 		fmt.Println("The passphrase exists so that guardians colluding on the seed still cannot open")
 		fmt.Println("your wallet, and that only holds if they cannot also reach enough passphrase shares.")
 		fmt.Printf("Recovering the wallet needs %d shares of EACH set: 'kinga recover --passphrase'.\n", k)

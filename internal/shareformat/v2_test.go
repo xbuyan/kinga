@@ -160,3 +160,64 @@ func TestV2_DecodeRejectsTooShort(t *testing.T) {
 }
 
 func hexOf(b []byte) string { return hex.EncodeToString(b) }
+
+func TestParseAny_AllFourKindsCanonicalise(t *testing.T) {
+	s, setID := fixedShare()
+	enc := map[string]struct {
+		text string
+		pass bool
+		p    Params
+	}{}
+	add := func(name string, text string, err error, pass bool, p Params) {
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		enc[name] = struct {
+			text string
+			pass bool
+			p    Params
+		}{text, pass, p}
+	}
+	w1, e1 := Encode(s, setID)
+	add("wallet v1", w1, e1, false, V1Params)
+	p1, e2 := EncodePassphrase(s, setID)
+	add("passphrase v1", p1, e2, true, V1Params)
+	w2, e3 := EncodeKN(s, setID, Params{3, 5})
+	add("wallet v2", w2, e3, false, Params{3, 5})
+	p2, e4 := EncodePassphraseKN(s, setID, Params{3, 5})
+	add("passphrase v2", p2, e4, true, Params{3, 5})
+
+	for name, c := range enc {
+		messy := "\t" + strings.ToUpper(strings.ReplaceAll(c.text, "-", " ")) + "\r\n"
+		got, err := ParseAny(messy)
+		if err != nil || got.Canonical != c.text || got.Passphrase != c.pass || got.Params != c.p ||
+			got.Share.X != s.X || !bytes.Equal(got.SetID, setID) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
+func TestParseAny_RejectsGarbageTyposAndReportsKind(t *testing.T) {
+	s, setID := fixedShare()
+	w2, _ := EncodeKN(s, setID, Params{3, 5})
+	p2, _ := EncodePassphraseKN(s, setID, Params{3, 5})
+	bad := func(enc string) string {
+		i := len(enc) - 3
+		r := "0"
+		if enc[i] == '0' {
+			r = "1"
+		}
+		return enc[:i] + r + enc[i+1:]
+	}
+	for name, in := range map[string]string{"empty": "", "garbage": "hello world", "wallet typo": bad(w2), "truncated": p2[:len(p2)-6]} {
+		if _, err := ParseAny(in); err == nil {
+			t.Errorf("%s: ParseAny accepted %q", name, in)
+		}
+	}
+	if got, err := ParseAny(bad(p2)); err == nil || !got.Passphrase {
+		t.Errorf("passphrase typo: %+v %v", got, err)
+	}
+	if _, err := ParseAny("hello"); !errors.Is(err, ErrWrongPrefix) {
+		t.Errorf("stray text: %v", err)
+	}
+}

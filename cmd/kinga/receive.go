@@ -29,27 +29,11 @@ type receivedShare struct {
 // parseReceivedShare validates a share string of either kind and keeps
 // its set ID, which canonicalShare discards.
 func parseReceivedShare(text string) (receivedShare, error) {
-	lower := strings.ToLower(strings.TrimSpace(text))
-	if strings.HasPrefix(lower, shareformat.PassphrasePrefix) {
-		sh, id, err := shareformat.DecodePassphrase(text)
-		if err != nil {
-			return receivedShare{}, err
-		}
-		canonical, err := shareformat.EncodePassphrase(sh, id)
-		if err != nil {
-			return receivedShare{}, err
-		}
-		return receivedShare{Canonical: canonical, Share: sh, IsPassphrase: true, SetID: id}, nil
-	}
-	sh, id, err := shareformat.Decode(text)
+	p, err := shareformat.ParseAny(text)
 	if err != nil {
 		return receivedShare{}, err
 	}
-	canonical, err := shareformat.Encode(sh, id)
-	if err != nil {
-		return receivedShare{}, err
-	}
-	return receivedShare{Canonical: canonical, Share: sh, SetID: id}, nil
+	return receivedShare{Canonical: p.Canonical, Share: p.Share, IsPassphrase: p.Passphrase, SetID: p.SetID}, nil
 }
 
 func parseExpectedSetID(s string) ([]byte, error) {

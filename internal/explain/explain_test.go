@@ -33,7 +33,9 @@ func TestShareError(t *testing.T) {
 		check(t, ShareError(fmt.Errorf("decode: %w", c.err), shareformat.Prefix), c.want)
 	}
 	got := ShareError(shareformat.ErrWrongPrefix, shareformat.PassphrasePrefix)
-	check(t, got, "start with "+fmt.Sprintf("%q", shareformat.PassphrasePrefix))
+	check(t, got, "start with "+fmt.Sprintf("%q or %q", shareformat.PassphrasePrefix, shareformat.PassphrasePrefixV2))
+	check(t, ShareError(shareformat.ErrWrongPrefix, shareformat.PrefixV2), `start with "kinga1" or "kinga2"`)
+	check(t, ShareError(fmt.Errorf("x: %w", shareformat.ErrInvalidShare), shareformat.Prefix), "not valid")
 }
 
 func TestRecoveryError(t *testing.T) {
@@ -41,7 +43,7 @@ func TestRecoveryError(t *testing.T) {
 		err  error
 		want string
 	}{
-		{recovery.ErrWrongShareCount, "exactly two shares"},
+		{recovery.ErrWrongShareCount, "wrong number of shares"},
 		{recovery.ErrShareCombination, "could not be combined"},
 		{recovery.ErrFingerprintMismatch, "does not match the set ID"},
 		{recovery.ErrChecksumFailed, "internal error"},

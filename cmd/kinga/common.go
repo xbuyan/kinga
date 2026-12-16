@@ -39,19 +39,9 @@ func lndConfig(host, dir, network string) keysend.Config {
 // canonicalShare validates a share string of either kind and returns it
 // in canonical form.
 func canonicalShare(text string) (canonical string, s shamir.Share, isPassphrase bool, err error) {
-	lower := strings.ToLower(strings.TrimSpace(text))
-	if strings.HasPrefix(lower, shareformat.PassphrasePrefix) {
-		sh, id, derr := shareformat.DecodePassphrase(text)
-		if derr != nil {
-			return "", shamir.Share{}, true, derr
-		}
-		c, eerr := shareformat.EncodePassphrase(sh, id)
-		return c, sh, true, eerr
+	p, err := shareformat.ParseAny(text)
+	if err != nil {
+		return "", shamir.Share{}, p.Passphrase, err
 	}
-	sh, id, derr := shareformat.Decode(text)
-	if derr != nil {
-		return "", shamir.Share{}, false, derr
-	}
-	c, eerr := shareformat.Encode(sh, id)
-	return c, sh, false, eerr
+	return p.Canonical, p.Share, p.Passphrase, nil
 }

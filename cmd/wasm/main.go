@@ -21,12 +21,48 @@ func result(r webapi.Result) any {
 	return map[string]any{"value": r.Value, "error": r.Error}
 }
 
-func split(r webapi.SplitResult) any {
-	shares := make([]any, len(r.Shares))
-	for i, s := range r.Shares {
-		shares[i] = s
+func toAny(items []string) []any {
+	out := make([]any, len(items))
+	for i, s := range items {
+		out[i] = s
 	}
-	return map[string]any{"setID": r.SetID, "shares": shares, "error": r.Error}
+	return out
+}
+
+func split(r webapi.SplitResult) any {
+	return map[string]any{
+		"setID":   r.SetID,
+		"shares":  toAny(r.Shares),
+		"labels":  toAny(r.Labels),
+		"summary": toAny(r.Summary),
+		"error":   r.Error,
+	}
+}
+
+// shape reads the optional k and n arguments (positions 1 and 2). With
+// neither given it returns the default 2-of-3.
+func shape(args []js.Value) (k, n int) {
+	num := func(i int) int {
+		if i < len(args) && args[i].Type() == js.TypeNumber {
+			return args[i].Int()
+		}
+		return 0
+	}
+	k, n = num(1), num(2)
+	if k == 0 && n == 0 {
+		return 2, 3
+	}
+	return k, n
+}
+
+// shareLines gathers every string argument, one share per non-empty line,
+// so both recover("a", "b") and recover("a\nb") work.
+func shareLines(args []js.Value) []string {
+	var out []string
+	for i := range args {
+		out = append(out, webapi.ParseShareLines(arg(args, i))...)
+	}
+	return out
 }
 
 // fn wraps f so a panic becomes an error object instead of ending the
@@ -44,10 +80,16 @@ func fn(f func(a []js.Value) any) js.Func {
 
 func main() {
 	api := map[string]any{
-		"splitWallet":       fn(func(a []js.Value) any { return split(webapi.SplitWallet(arg(a, 0))) }),
-		"splitPassphrase":   fn(func(a []js.Value) any { return split(webapi.SplitPassphrase(arg(a, 0))) }),
-		"recoverWallet":     fn(func(a []js.Value) any { return result(webapi.RecoverWallet(arg(a, 0), arg(a, 1))) }),
-		"recoverPassphrase": fn(func(a []js.Value) any { return result(webapi.RecoverPassphrase(arg(a, 0), arg(a, 1))) }),
+		"splitWallet": fn(func(a []js.Value) any {
+			k, n := shape(a)
+			return split(webapi.SplitWalletKN(arg(a, 0), k, n))
+		}),
+		"splitPassphrase": fn(func(a []js.Value) any {
+			k, n := shape(a)
+			return split(webapi.SplitPassphraseKN(arg(a, 0), k, n))
+		}),
+		"recoverWallet":     fn(func(a []js.Value) any { return result(webapi.RecoverWalletShares(shareLines(a))) }),
+		"recoverPassphrase": fn(func(a []js.Value) any { return result(webapi.RecoverPassphraseShares(shareLines(a))) }),
 		"verifyLog":         fn(func(a []js.Value) any { return result(webapi.VerifyLog(arg(a, 0))) }),
 	}
 	js.Global().Set("kinga", api)

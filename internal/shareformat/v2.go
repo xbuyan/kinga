@@ -126,3 +126,45 @@ func decodeV2(prefix, text string) (shamir.Share, []byte, Params, error) {
 
 	return shamir.Share{X: x, YVal: yVal}, setID, p, nil
 }
+
+// Parsed is a share of any kind and version, validated and re-encoded in
+// canonical form.
+type Parsed struct {
+	Share      shamir.Share
+	SetID      []byte
+	Params     Params
+	Passphrase bool   // a passphrase share rather than a wallet share
+	Canonical  string // the share re-encoded exactly as Encode* writes it
+}
+
+// ParseAny validates a share string of either kind and either version
+// and returns it in canonical form. A string that is not a passphrase
+// share is read as a wallet share, so a stray string reports
+// ErrWrongPrefix. On error Passphrase still says which kind was tried.
+func ParseAny(text string) (Parsed, error) {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	if strings.HasPrefix(lower, PassphrasePrefix) || strings.HasPrefix(lower, PassphrasePrefixV2) {
+		sh, id, p, err := DecodePassphraseAny(text)
+		if err != nil {
+			return Parsed{Passphrase: true}, err
+		}
+		var canonical string
+		if strings.HasPrefix(lower, PassphrasePrefixV2) {
+			canonical, err = EncodePassphraseKN(sh, id, p)
+		} else {
+			canonical, err = EncodePassphrase(sh, id)
+		}
+		return Parsed{Share: sh, SetID: id, Params: p, Passphrase: true, Canonical: canonical}, err
+	}
+	sh, id, p, err := DecodeAny(text)
+	if err != nil {
+		return Parsed{}, err
+	}
+	var canonical string
+	if strings.HasPrefix(lower, PrefixV2) {
+		canonical, err = EncodeKN(sh, id, p)
+	} else {
+		canonical, err = Encode(sh, id)
+	}
+	return Parsed{Share: sh, SetID: id, Params: p, Canonical: canonical}, err
+}

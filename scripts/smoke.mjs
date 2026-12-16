@@ -50,11 +50,28 @@ check("passphrase round trip", r2.value === "correct horse battery" && !r2.error
 
 const wk = k.recoverPassphrase(w.shares[0], w.shares[1]);
 check("wallet shares rejected as passphrase", wk.error.startsWith("Share 1:"), wk.error);
-check("missing argument returns an error", k.recoverWallet().error.startsWith("Share 1:"));
+check("missing argument returns an error", k.recoverWallet().error.startsWith("Paste the shares"));
 check("bad phrase is rejected", !!k.splitWallet("abandon").error);
 check("empty log is reported", k.verifyLog("  \n").error.startsWith("No records"));
 check("garbage log fails verification",
   k.verifyLog("not json").error.startsWith("Log verification failed"));
+
+// k-of-n: the set itself says how many shares it needs.
+const kn = k.splitWallet(phrase, 3, 5);
+check("3-of-5 split gives 5 v2 shares with captions and a summary",
+  !kn.error && kn.shares.length === 5 && kn.labels.length === 5 && kn.summary.length >= 3 &&
+  kn.shares.every((x) => x.startsWith("kinga2-")), JSON.stringify(kn.error));
+const pick3 = [kn.shares[4], kn.shares[0], kn.shares[2]];
+const kr = k.recoverWallet(pick3.join("\n"));
+check("3-of-5 recovers from three pasted lines", kr.value === phrase && !kr.error, kr.error);
+const ka = k.recoverWallet(...pick3);
+check("3-of-5 recovers from three arguments", ka.value === phrase && !ka.error, ka.error);
+const few = k.recoverWallet(kn.shares[0] + "\n" + kn.shares[1]);
+check("two shares of a 3-of-5 set name the shape", few.error.includes("3-of-5") && !few.value, few.error);
+check("invalid shape is rejected", k.splitWallet(phrase, 1, 3).error.includes("not valid"));
+const pk = k.splitPassphrase("correct horse battery", 3, 5);
+const pr = k.recoverPassphrase([pk.shares[1], pk.shares[3], pk.shares[4]].join("\n"));
+check("3-of-5 passphrase round trip", pr.value === "correct horse battery" && !pr.error, pr.error);
 
 console.log(`${total - failed}/${total} passed`);
 process.exit(failed === 0 ? 0 : 1);

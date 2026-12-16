@@ -13,9 +13,9 @@ import (
 func RecoveryError(err error) string {
 	switch {
 	case errors.Is(err, recovery.ErrWrongShareCount):
-		return "recovery requires exactly two shares."
+		return "the wrong number of shares was supplied for this set."
 	case errors.Is(err, recovery.ErrShareCombination):
-		return "the two shares could not be combined. Check that both were entered correctly."
+		return "the shares could not be combined. Check that all of them were entered correctly."
 	case errors.Is(err, recovery.ErrFingerprintMismatch):
 		return "the recovered result does not match the set ID inside the shares. One share is likely corrupted or from a different split. Do not trust this recovery; try again with the original shares."
 	case errors.Is(err, recovery.ErrChecksumFailed):

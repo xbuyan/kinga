@@ -8,6 +8,7 @@
 body{font-family:system-ui,sans-serif;max-width:46rem;margin:1rem auto;padding:0 1rem}
 .banner{background:#fff3cd;border:2px solid #c69500;padding:.75rem;font-weight:600}
 textarea{width:100%;box-sizing:border-box;font-family:monospace;margin:.25rem 0}
+input[type=number]{width:4.5rem}
 pre{white-space:pre-wrap;background:#f4f4f4;padding:.5rem;min-height:1.5rem}
 .err{color:#b00020}
 </style>
@@ -16,22 +17,26 @@ pre{white-space:pre-wrap;background:#f4f4f4;padding:.5rem;min-height:1.5rem}
 <p class="banner">DEMO: use the public test phrase only. Never paste a real wallet phrase, share or passphrase into this page.</p>
 <h1>Kinga in the browser</h1>
 <p id="status">Loading...</p>
+<h2>Share shape</h2>
+<p>
+<label>Shares needed to recover (k) <input id="k" type="number" min="2" max="255" value="2"></label>
+<label>Total shares (n) <input id="n" type="number" min="2" max="255" value="3"></label>
+</p>
+<p>Used by both splits below. Any k of the n shares recover the secret; fewer reveal nothing.</p>
 <h2>Split a wallet phrase</h2>
 <textarea id="phrase" rows="2">abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about</textarea>
-<button id="split" disabled>Split into 3 shares</button>
+<button id="split" disabled>Split</button>
 <pre id="splitOut"></pre>
-<h2>Recover from two shares</h2>
-<textarea id="shareA" rows="2" placeholder="Share 1"></textarea>
-<textarea id="shareB" rows="2" placeholder="Share 2"></textarea>
+<h2>Recover a wallet phrase</h2>
+<textarea id="shares" rows="5" placeholder="Paste the shares, one per line. The set says how many it needs."></textarea>
 <button id="recover" disabled>Recover phrase</button>
 <pre id="recoverOut"></pre>
 <h2>Split a passphrase</h2>
 <textarea id="pass" rows="2">correct horse battery staple</textarea>
-<button id="splitP" disabled>Split into 3 shares</button>
+<button id="splitP" disabled>Split</button>
 <pre id="splitPOut"></pre>
-<h2>Recover a passphrase from two shares</h2>
-<textarea id="shareC" rows="2" placeholder="Share 1"></textarea>
-<textarea id="shareD" rows="2" placeholder="Share 2"></textarea>
+<h2>Recover a passphrase</h2>
+<textarea id="sharesP" rows="5" placeholder="Paste the passphrase shares, one per line."></textarea>
 <button id="recoverP" disabled>Recover passphrase</button>
 <pre id="recoverPOut"></pre>
 <h2>Verify a log</h2>
@@ -42,31 +47,23 @@ pre{white-space:pre-wrap;background:#f4f4f4;padding:.5rem;min-height:1.5rem}
 <script>
 const $ = (id) => document.getElementById(id);
 function show(el, text, isErr) { el.textContent = text; el.className = isErr ? "err" : ""; }
+function showSplit(el, s) {
+  if (s.error) return show(el, s.error, true);
+  const body = s.shares.map((sh, i) => s.labels[i] + "\n  " + sh).join("\n\n");
+  show(el, "Set ID: " + s.setID + "\n\n" + body + "\n\n" + s.summary.join("\n"));
+}
+function showResult(el, r) { show(el, r.error || r.value, !!r.error); }
 const go = new Go();
 WebAssembly.instantiateStreaming(fetch("kinga.wasm"), go.importObject).then((r) => {
   go.run(r.instance);
   $("status").textContent = "Ready. Everything runs locally in this page.";
   for (const id of ["split","recover","splitP","recoverP","verify"]) $(id).disabled = false;
-  $("split").onclick = () => {
-    const s = kinga.splitWallet($("phrase").value);
-    s.error ? show($("splitOut"), s.error, true) : show($("splitOut"), "Set ID: " + s.setID + "\n" + s.shares.join("\n"));
-  };
-  $("recover").onclick = () => {
-    const r = kinga.recoverWallet($("shareA").value, $("shareB").value);
-    r.error ? show($("recoverOut"), r.error, true) : show($("recoverOut"), r.value);
-  };
-  $("splitP").onclick = () => {
-    const s = kinga.splitPassphrase($("pass").value);
-    s.error ? show($("splitPOut"), s.error, true) : show($("splitPOut"), "Set ID: " + s.setID + "\n" + s.shares.join("\n"));
-  };
-  $("recoverP").onclick = () => {
-    const r = kinga.recoverPassphrase($("shareC").value, $("shareD").value);
-    r.error ? show($("recoverPOut"), r.error, true) : show($("recoverPOut"), r.value);
-  };
-  $("verify").onclick = () => {
-    const r = kinga.verifyLog($("log").value);
-    r.error ? show($("verifyOut"), r.error, true) : show($("verifyOut"), r.value);
-  };
+  const k = () => Number($("k").value), n = () => Number($("n").value);
+  $("split").onclick = () => showSplit($("splitOut"), kinga.splitWallet($("phrase").value, k(), n()));
+  $("recover").onclick = () => showResult($("recoverOut"), kinga.recoverWallet($("shares").value));
+  $("splitP").onclick = () => showSplit($("splitPOut"), kinga.splitPassphrase($("pass").value, k(), n()));
+  $("recoverP").onclick = () => showResult($("recoverPOut"), kinga.recoverPassphrase($("sharesP").value));
+  $("verify").onclick = () => showResult($("verifyOut"), kinga.verifyLog($("log").value));
 }).catch((e) => show($("status"), "Could not load kinga.wasm: " + e, true));
 </script>
 </body>
